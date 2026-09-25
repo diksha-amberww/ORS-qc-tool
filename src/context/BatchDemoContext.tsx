@@ -40,10 +40,6 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer)
   }, [running, completed.length, total])
 
-  useEffect(() => {
-    start()
-  }, [start])
-
   const value = useMemo(
     () => ({ total, completed, running, start, reset }),
     [total, completed, running, start, reset],
