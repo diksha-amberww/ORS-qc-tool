@@ -10,6 +10,7 @@ import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined'
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined'
 import { useAppTheme } from '../../theme'
+import { QcToolCodename } from './QcToolCodename'
 
 export const AppHeader: React.FC = () => {
   const { mode, toggleTheme } = useAppTheme()
@@ -96,25 +97,28 @@ export const AppHeader: React.FC = () => {
           </IconButton>
         </Tooltip>
 
-        <Tooltip title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}>
-          <IconButton
-            size="small"
-            onClick={toggleTheme}
-            sx={{
-              width: 28,
-              height: 28,
-              borderRadius: 0.5,
-              color: 'text.secondary',
-              '&:hover': { color: 'text.primary' },
-            }}
-          >
-            {isDark ? (
-              <LightModeOutlinedIcon sx={{ fontSize: 16 }} />
-            ) : (
-              <DarkModeOutlinedIcon sx={{ fontSize: 16 }} />
-            )}
-          </IconButton>
-        </Tooltip>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+          <Tooltip title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}>
+            <IconButton
+              size="small"
+              onClick={toggleTheme}
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: 0.5,
+                color: 'text.secondary',
+                '&:hover': { color: 'text.primary' },
+              }}
+            >
+              {isDark ? (
+                <LightModeOutlinedIcon sx={{ fontSize: 16 }} />
+              ) : (
+                <DarkModeOutlinedIcon sx={{ fontSize: 16 }} />
+              )}
+            </IconButton>
+          </Tooltip>
+          <QcToolCodename />
+        </Box>
       </Box>
     </Box>
   )

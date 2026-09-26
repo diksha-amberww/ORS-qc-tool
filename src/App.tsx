@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Box } from '@mui/material'
 import { ThemeContextProvider } from './theme'
+import { AiUsageProvider } from './context/AiUsageContext'
+import { QcToolConfigProvider } from './context/QcToolConfigContext'
 import { BatchDemoProvider, useBatchDemo } from './context/BatchDemoContext'
+import { LogsProvider } from './context/LogsContext'
+import { SettingsProvider } from './context/SettingsContext'
+import { ToastProvider } from './components/toast'
 import { AppHeader } from './components/layout/AppHeader'
 import { AppSidebar, type NavItemKey } from './components/layout/AppSidebar'
 import { UploadPage } from './pages/UploadPage'
@@ -10,6 +15,7 @@ import { ExportPage } from './pages/ExportPage'
 import { LogsPage } from './pages/LogsPage'
 import { SandboxPage } from './pages/SandboxPage'
 import { AiCostsPage } from './pages/AiCostsPage'
+import { CredentialsPage } from './pages/CredentialsPage'
 import { SettingsPage } from './pages/SettingsPage'
 
 function AppShell() {
@@ -31,6 +37,7 @@ function AppShell() {
     logs: <LogsPage />,
     sandbox: <SandboxPage />,
     costs: <AiCostsPage />,
+    credentials: <CredentialsPage />,
     settings: <SettingsPage />,
   }
 
@@ -56,9 +63,19 @@ function AppShell() {
 function App() {
   return (
     <ThemeContextProvider>
-      <BatchDemoProvider>
-        <AppShell />
-      </BatchDemoProvider>
+      <ToastProvider>
+        <LogsProvider>
+          <SettingsProvider>
+            <QcToolConfigProvider>
+              <AiUsageProvider>
+                <BatchDemoProvider>
+                  <AppShell />
+                </BatchDemoProvider>
+              </AiUsageProvider>
+            </QcToolConfigProvider>
+          </SettingsProvider>
+        </LogsProvider>
+      </ToastProvider>
     </ThemeContextProvider>
   )
 }

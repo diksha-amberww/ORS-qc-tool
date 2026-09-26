@@ -14,6 +14,7 @@ import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined'
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined'
+import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import { useAppTheme } from '../../theme'
 
@@ -24,6 +25,7 @@ export type NavItemKey =
   | 'logs'
   | 'sandbox'
   | 'costs'
+  | 'credentials'
   | 'settings'
 
 interface NavItem {
@@ -39,6 +41,7 @@ export const navItems: NavItem[] = [
   { id: 'logs', label: 'LOGS', icon: <ReceiptLongOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'sandbox', label: 'SANDBOX', icon: <ScienceOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'costs', label: 'AI COSTS', icon: <PaymentsOutlinedIcon sx={{ fontSize: 16 }} /> },
+  { id: 'credentials', label: 'CREDENTIALS', icon: <VpnKeyOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'settings', label: 'SETTINGS', icon: <SettingsOutlinedIcon sx={{ fontSize: 16 }} /> },
 ]
 

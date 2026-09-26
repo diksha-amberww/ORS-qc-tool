@@ -6,6 +6,9 @@ export type InputRow = Record<string, string>
 const ASIN_RE = /^B[0-9A-Z]{9}$/i
 const UPC_RE = /^\d{8,14}$/
 
+/** Cap collected messages so huge invalid pastes don't allocate unbounded error arrays. */
+const DEFAULT_MAX_ERRORS = 200
+
 function splitLine(line: string): string[] {
   return line.split(/\t|,/).map((p) => p.trim())
 }
@@ -26,10 +29,18 @@ function tryMapHeader(cells: string[], fields: InputFieldDef[]): Record<string, 
   return mapping
 }
 
+function pushCapped(errors: string[], message: string, maxErrors: number): boolean {
+  if (errors.length >= maxErrors) return false
+  errors.push(message)
+  return errors.length < maxErrors
+}
+
 export function parseDelimitedText(
   raw: string,
   fields: InputFieldDef[],
+  options?: { maxErrors?: number },
 ): { rows: InputRow[]; errors: string[] } {
+  const maxErrors = options?.maxErrors ?? DEFAULT_MAX_ERRORS
   const errors: string[] = []
   if (fields.length === 0) {
     return { rows: [], errors: ['No input fields selected. Save at least one field first.'] }
@@ -57,16 +68,23 @@ export function parseDelimitedText(
     columnMap = Object.fromEntries(fields.map((f, i) => [f.id, i]))
   }
 
+  const maxIdx = Math.max(...Object.values(columnMap))
   const rows: InputRow[] = []
+  let truncated = false
+
   for (let i = startIndex; i < lines.length; i++) {
     const rowNum = i - startIndex + 1
     const parts = splitLine(lines[i])
-    const maxIdx = Math.max(...Object.values(columnMap))
 
     if (parts.length <= maxIdx) {
-      errors.push(
+      if (!pushCapped(
+        errors,
         `Row ${rowNum}: expected columns (${expectedLabels}), found ${parts.length} value(s)`,
-      )
+        maxErrors,
+      )) {
+        truncated = true
+        break
+      }
       continue
     }
 
@@ -77,10 +95,19 @@ export function parseDelimitedText(
     rows.push(row)
   }
 
+  if (truncated) {
+    errors.push(`… additional parse issues omitted (showing first ${maxErrors})`)
+  }
+
   return { rows, errors }
 }
 
-export function validateRows(rows: InputRow[], fields: InputFieldDef[]): string[] {
+export function validateRows(
+  rows: InputRow[],
+  fields: InputFieldDef[],
+  options?: { maxErrors?: number },
+): string[] {
+  const maxErrors = options?.maxErrors ?? DEFAULT_MAX_ERRORS
   const errors: string[] = []
   if (fields.length === 0) {
     return ['No input fields selected. Save at least one field first.']
@@ -91,31 +118,65 @@ export function validateRows(rows: InputRow[], fields: InputFieldDef[]): string[
 
   const uniqueField = fields.find((f) => f.id === 'part_sku') ?? fields[0]
   const seen = new Set<string>()
+  let truncated = false
 
-  rows.forEach((row, index) => {
+  for (let index = 0; index < rows.length; index++) {
+    if (errors.length >= maxErrors) {
+      truncated = true
+      break
+    }
+
+    const row = rows[index]
     const rowNum = index + 1
+
     for (const field of fields) {
       const value = (row[field.id] ?? '').trim()
       if (!value) {
-        errors.push(`Row ${rowNum}: ${field.label} is empty`)
+        if (!pushCapped(errors, `Row ${rowNum}: ${field.label} is empty`, maxErrors)) {
+          truncated = true
+          break
+        }
         continue
       }
       if (field.kind === 'asin' && !ASIN_RE.test(value)) {
-        errors.push(`Row ${rowNum}: ${field.label} must match B + 9 alphanumeric characters`)
+        if (
+          !pushCapped(
+            errors,
+            `Row ${rowNum}: ${field.label} must match B + 9 alphanumeric characters`,
+            maxErrors,
+          )
+        ) {
+          truncated = true
+          break
+        }
       }
       if (field.kind === 'upc' && !UPC_RE.test(value)) {
-        errors.push(`Row ${rowNum}: ${field.label} must be 8–14 digits`)
+        if (!pushCapped(errors, `Row ${rowNum}: ${field.label} must be 8–14 digits`, maxErrors)) {
+          truncated = true
+          break
+        }
       }
     }
+
+    if (truncated) break
 
     const key = (row[uniqueField.id] ?? '').trim()
     if (key) {
       if (seen.has(key)) {
-        errors.push(`Row ${rowNum}: duplicate ${uniqueField.label} "${key}"`)
+        if (
+          !pushCapped(errors, `Row ${rowNum}: duplicate ${uniqueField.label} "${key}"`, maxErrors)
+        ) {
+          truncated = true
+          break
+        }
       }
       seen.add(key)
     }
-  })
+  }
+
+  if (truncated) {
+    errors.push(`… additional validation issues omitted (showing first ${maxErrors})`)
+  }
 
   return errors
 }

@@ -220,8 +220,8 @@ export const lightTheme: ThemeOptions = {
     MuiSwitch: {
       styleOverrides: {
         root: {
-          width: 32,
-          height: 18,
+          width: 42,
+          height: 26,
           padding: 0,
           display: 'inline-flex',
           alignItems: 'center',
@@ -230,8 +230,9 @@ export const lightTheme: ThemeOptions = {
           padding: 0,
           margin: 2,
           color: '#71717a !important',
+          transitionDuration: '200ms',
           '&.Mui-checked': {
-            transform: 'translateX(14px)',
+            transform: 'translateX(16px)',
             color: '#ffffff !important',
             '& + .MuiSwitch-track': {
               backgroundColor: '#2563eb !important',
@@ -240,12 +241,13 @@ export const lightTheme: ThemeOptions = {
           },
         },
         thumb: {
-          width: 14,
-          height: 14,
-          borderRadius: 1,
+          width: 22,
+          height: 22,
+          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.12)',
+          borderRadius: '50%',
         },
         track: {
-          borderRadius: 2,
+          borderRadius: 13,
           backgroundColor: '#e4e4e7 !important',
           opacity: 1,
         },

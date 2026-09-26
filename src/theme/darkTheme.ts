@@ -223,8 +223,8 @@ export const darkTheme: ThemeOptions = {
     MuiSwitch: {
       styleOverrides: {
         root: {
-          width: 32,
-          height: 18,
+          width: 42,
+          height: 26,
           padding: 0,
           display: 'inline-flex',
           alignItems: 'center',
@@ -233,8 +233,9 @@ export const darkTheme: ThemeOptions = {
           padding: 0,
           margin: 2,
           color: '#a1a1aa !important',
+          transitionDuration: '200ms',
           '&.Mui-checked': {
-            transform: 'translateX(14px)',
+            transform: 'translateX(16px)',
             color: '#ffffff !important',
             '& + .MuiSwitch-track': {
               backgroundColor: '#3b82f6 !important',
@@ -243,12 +244,13 @@ export const darkTheme: ThemeOptions = {
           },
         },
         thumb: {
-          width: 14,
-          height: 14,
-          borderRadius: 1,
+          width: 22,
+          height: 22,
+          boxShadow: '0 1px 2px rgba(0, 0, 0, 0.35)',
+          borderRadius: '50%',
         },
         track: {
-          borderRadius: 2,
+          borderRadius: 13,
           backgroundColor: '#262629 !important',
           opacity: 1,
         },

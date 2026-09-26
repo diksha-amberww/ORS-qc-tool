@@ -17,6 +17,7 @@ export const AVAILABLE_INPUT_FIELDS: InputFieldDef[] = [
 ]
 
 export const INPUT_FIELDS_STORAGE_KEY = 'qc-template-selected-input-fields'
+export const SANDBOX_FIELDS_STORAGE_KEY = 'qc-template-sandbox-input-fields'
 
 export function getFieldById(id: string): InputFieldDef | undefined {
   return AVAILABLE_INPUT_FIELDS.find((f) => f.id === id)
@@ -45,6 +46,25 @@ export function loadSavedFieldIds(): string[] {
 
 export function saveFieldIds(ids: string[]): void {
   localStorage.setItem(INPUT_FIELDS_STORAGE_KEY, JSON.stringify(ids))
+}
+
+export function loadSandboxFieldIds(): string[] {
+  try {
+    const raw = localStorage.getItem(SANDBOX_FIELDS_STORAGE_KEY)
+    if (!raw) return loadSavedFieldIds()
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return loadSavedFieldIds()
+    const valid = parsed.filter(
+      (id): id is string => typeof id === 'string' && Boolean(getFieldById(id)),
+    )
+    return valid.length > 0 ? valid : loadSavedFieldIds()
+  } catch {
+    return loadSavedFieldIds()
+  }
+}
+
+export function saveSandboxFieldIds(ids: string[]): void {
+  localStorage.setItem(SANDBOX_FIELDS_STORAGE_KEY, JSON.stringify(ids))
 }
 
 export function normalizeHeader(value: string): string {

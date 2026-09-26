@@ -1,3 +1,8 @@
+/* Tailwind utilities only — skip preflight so MUI base styles stay intact */
+@layer theme, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 /* Adwaita & System Font Definitions and Global Resets */
 @font-face {
   font-family: 'Adwaita Sans';

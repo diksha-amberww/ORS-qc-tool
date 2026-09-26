@@ -2,6 +2,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow } from 'electron'
+import { registerCredentialsIpc } from './credentialsIpc.mjs'
 
 // Place userData in OS temp dir unique to this project to avoid project directory file-watching conflicts and AppData permission locks
 app.setPath('userData', path.join(os.tmpdir(), 'grand-qc-tool-electron-data'))
@@ -38,6 +39,7 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerCredentialsIpc()
   createWindow()
 
   app.on('activate', () => {

@@ -1,19 +1,40 @@
 import { useMemo, useState } from 'react'
-import { Box, Button, Chip, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Box, Button, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { PageFrame } from '../components/layout/PageFrame'
+import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { ComparisonDialog } from '../components/compare/ComparisonDialog'
-import type { SampleQcRow, Verdict } from '../data/sampleBatch'
+import { QcControlBar } from '../components/live/QcControlBar'
+import { QcVerdictChip } from '../components/status'
+import type { QcIdentityField, QcResult } from '../types/qc'
 
-function verdictColor(v: Verdict): 'success' | 'error' | 'warning' {
-  if (v === 'PASS') return 'success'
-  if (v === 'FAIL') return 'error'
-  return 'warning'
+const PAGE_SIZE_OPTIONS = [...DEFAULT_PAGE_SIZE_OPTIONS]
+const DEFAULT_PAGE_SIZE = 25
+
+/** Collect identity column definitions from completed results (order preserved from first row). */
+function collectIdentityColumns(results: QcResult[]): QcIdentityField[] {
+  const seen = new Map<string, QcIdentityField>()
+  for (const result of results) {
+    for (const field of result.identity) {
+      if (!seen.has(field.key)) {
+        seen.set(field.key, { key: field.key, label: field.label, value: '' })
+      }
+    }
+  }
+  return [...seen.values()]
+}
+
+function identityValue(result: QcResult, key: string): string {
+  return result.identity.find((f) => f.key === key)?.value ?? '—'
 }
 
 export function LiveOutputPage() {
-  const { completed, total, running, start, reset } = useBatchDemo()
-  const [viewRow, setViewRow] = useState<SampleQcRow | null>(null)
+  const { completed, total, status, start, pause, resume, stop, reset } = useBatchDemo()
+  const [viewResult, setViewResult] = useState<QcResult | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+
+  const identityColumns = useMemo(() => collectIdentityColumns(completed), [completed])
 
   const counts = useMemo(() => {
     let pass = 0
@@ -27,23 +48,33 @@ export function LiveOutputPage() {
     return { pass, fail, manual }
   }, [completed])
 
+  /** Newest-first view order — does not mutate `completed`. */
+  const displayOrder = useMemo(() => [...completed].reverse(), [completed])
+  const { start: rangeStart, end: rangeEnd } = getPageItemRange(page, pageSize, displayOrder.length)
+  const visibleRows = displayOrder.slice(rangeStart, rangeEnd)
+
+  const colSpan = 1 + Math.max(identityColumns.length, 1) + 1
+
   return (
     <PageFrame
       title="Live output"
-      subtitle="Results stream in as each SKU finishes QC. Switch tabs without losing this run."
+      subtitle="QC results stream in as each product finishes. Comparison fields adapt to the vendor tool."
       actions={
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button variant="outlined" size="small" onClick={reset} sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={reset}
+            sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}
+          >
             Reset
           </Button>
-          <Button variant="contained" size="small" onClick={start} disabled={running} sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}>
-            {running ? 'Running…' : 'Run batch'}
-          </Button>
-          <Chip
-            label={running ? 'RUNNING' : completed.length === total ? 'DONE' : 'IDLE'}
-            size="small"
-            color={running ? 'primary' : 'default'}
-            sx={{ height: 22, fontSize: '10.5px', fontWeight: 700, borderRadius: 0.5 }}
+          <QcControlBar
+            status={status}
+            onStart={start}
+            onPause={pause}
+            onResume={resume}
+            onStop={stop}
           />
         </Box>
       }
@@ -56,49 +87,91 @@ export function LiveOutputPage() {
           ['Progress', `${completed.length} / ${total}`, 'text.primary'],
         ].map(([label, value, color]) => (
           <Paper key={String(label)} sx={{ p: 1.5, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary' }}>{String(label).toUpperCase()}</Typography>
+            <Typography sx={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary' }}>
+              {String(label).toUpperCase()}
+            </Typography>
             <Typography sx={{ fontSize: '20px', fontWeight: 700, color: color as string }}>{value}</Typography>
           </Paper>
         ))}
       </Box>
 
-      <Paper sx={{ borderRadius: 0.5, border: '1px solid', borderColor: 'divider', flex: 1, overflow: 'auto' }}>
-        <Table size="small" stickyHeader>
-          <TableHead>
-            <TableRow>
-              {['Verdict', 'Reference', 'Vendor SKU', 'ASIN', ''].map((h) => (
-                <TableCell key={h || 'action'} sx={{ fontSize: '11px', fontWeight: 700 }}>{h}</TableCell>
-              ))}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {completed.length === 0 && (
+      <Paper sx={{ borderRadius: 0.5, border: '1px solid', borderColor: 'divider', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <Box sx={{ flex: 1, overflow: 'auto' }}>
+          <Table size="small" stickyHeader>
+            <TableHead>
               <TableRow>
-                <TableCell colSpan={5} sx={{ fontSize: '12px', color: 'text.secondary', py: 3 }}>
-                  Waiting for QC rows…
-                </TableCell>
+                <TableCell sx={{ fontSize: '11px', fontWeight: 700 }}>Verdict</TableCell>
+                {identityColumns.length > 0 ? (
+                  identityColumns.map((col) => (
+                    <TableCell key={col.key} sx={{ fontSize: '11px', fontWeight: 700 }}>
+                      {col.label}
+                    </TableCell>
+                  ))
+                ) : (
+                  <TableCell sx={{ fontSize: '11px', fontWeight: 700 }}>Product</TableCell>
+                )}
+                <TableCell sx={{ fontSize: '11px', fontWeight: 700 }} />
               </TableRow>
-            )}
-            {[...completed].reverse().map((row) => (
-              <TableRow key={row.referenceId}>
-                <TableCell>
-                  <Chip label={row.verdict.replace('_', ' ')} size="small" color={verdictColor(row.verdict)} sx={{ height: 20, fontSize: '9.5px', fontWeight: 700, borderRadius: 0.5 }} />
-                </TableCell>
-                <TableCell sx={{ fontSize: '12px' }}>{row.referenceId}</TableCell>
-                <TableCell sx={{ fontSize: '12px', fontFamily: 'monospace' }}>{row.vendorSku}</TableCell>
-                <TableCell sx={{ fontSize: '12px', fontFamily: 'monospace' }}>{row.amazonAsin}</TableCell>
-                <TableCell align="right">
-                  <Button size="small" onClick={() => setViewRow(row)} sx={{ minWidth: 0, fontSize: '11px', fontWeight: 600 }}>
-                    View
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {completed.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={colSpan} sx={{ fontSize: '12px', color: 'text.secondary', py: 3 }}>
+                    {status === 'running'
+                      ? 'QC in progress — waiting for the first result…'
+                      : 'Press START to begin QC. Results appear here one by one.'}
+                  </TableCell>
+                </TableRow>
+              )}
+              {visibleRows.map((result) => (
+                <TableRow key={result.id} className="animate-fade-in">
+                  <TableCell>
+                    <QcVerdictChip verdict={result.verdict} />
+                  </TableCell>
+                  {identityColumns.length > 0 ? (
+                    identityColumns.map((col) => (
+                      <TableCell
+                        key={col.key}
+                        sx={{
+                          fontSize: '12px',
+                          fontFamily: col.key === 'reference' ? 'inherit' : 'monospace',
+                        }}
+                      >
+                        {identityValue(result, col.key)}
+                      </TableCell>
+                    ))
+                  ) : (
+                    <TableCell sx={{ fontSize: '12px' }}>{result.id}</TableCell>
+                  )}
+                  <TableCell align="right">
+                    <Button
+                      size="small"
+                      onClick={() => setViewResult(result)}
+                      sx={{ minWidth: 0, fontSize: '11px', fontWeight: 600 }}
+                    >
+                      View
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Box>
+        <Pagination
+          totalItems={displayOrder.length}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          pageSizeOptions={PAGE_SIZE_OPTIONS}
+          onPageSizeChange={(next) => {
+            setPageSize(next)
+            setPage(1)
+          }}
+          boundaryCount={3}
+        />
       </Paper>
 
-      <ComparisonDialog open={Boolean(viewRow)} row={viewRow} onClose={() => setViewRow(null)} />
+      <ComparisonDialog open={Boolean(viewResult)} result={viewResult} onClose={() => setViewResult(null)} />
     </PageFrame>
   )
 }
