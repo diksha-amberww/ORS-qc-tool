@@ -56,6 +56,12 @@ const PREVIEW_ROWS_PER_PAGE = 25
 /** How many error lines to mount in the DOM (full list may be larger but capped in parse). */
 const ERROR_DISPLAY_LIMIT = 40
 
+const uploadToolbarBtnSx = {
+  height: 32,
+  fontSize: '12px',
+  borderRadius: 0.5,
+} as const
+
 const pasteInputSx = {
   width: '100%',
   bgcolor: 'background.paper',
@@ -298,6 +304,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   const [pasteDefault, setPasteDefault] = useState(initialPaste)
   const [pasteResetKey, setPasteResetKey] = useState(0)
   const pasteInputRef = useRef<HTMLTextAreaElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   /**
    * Complete pasted / typed input, preserved exactly. Survives mode switches,
    * validation, pagination, and re-renders. Only overwritten when the user edits
@@ -333,12 +340,52 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     clearValidationIfNeeded()
   }, [clearValidationIfNeeded])
 
+  const clearFileInput = useCallback(() => {
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }, [])
+
+  const applySampleUploadData = useCallback(
+    (fields: InputFieldDef[]) => {
+      validateGenRef.current += 1
+      setIsValidating(false)
+      const sample = buildSamplePaste(fields)
+      pasteTextRef.current = sample
+      setPasteDefault(sample)
+      setPasteResetKey((k) => k + 1)
+      setValidRows(null)
+      setErrors([])
+      setFileName(null)
+      fileTextRef.current = ''
+      clearFileInput()
+    },
+    [clearFileInput],
+  )
+
   const toggleDraft = useCallback((id: string) => {
     setDraftIds((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id)
       return [...prev, id]
     })
   }, [])
+
+  const handleReset = () => {
+    if (isValidating || isPending) return
+    validateGenRef.current += 1
+    setIsValidating(false)
+    setDraftIds([])
+    setSavedIds([])
+    setMode('paste')
+    pasteTextRef.current = ''
+    setPasteDefault('')
+    setPasteResetKey((k) => k + 1)
+    setValidRows(null)
+    setErrors([])
+    setPreviewEpoch(0)
+    setFileName(null)
+    fileTextRef.current = ''
+    clearFileInput()
+    showToast('Upload section reset', 'info')
+  }
 
   const handleSaveFields = () => {
     if (draftIds.length === 0) {
@@ -350,14 +397,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     setSavedIds(ordered)
     setDraftIds(ordered)
     const nextFields = fieldsFromIds(ordered)
-    const sample = buildSamplePaste(nextFields)
-    pasteTextRef.current = sample
-    setPasteDefault(sample)
-    setPasteResetKey((k) => k + 1)
-    setValidRows(null)
-    setErrors([])
-    setFileName(null)
-    fileTextRef.current = ''
+    applySampleUploadData(nextFields)
     showToast('Input fields saved', 'success')
   }
 
@@ -463,21 +503,19 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
       title="Upload"
       subtitle="Configure required columns for this QC tool, then paste or upload product data."
       actions={
-        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button variant="outlined" onClick={handleReset} disabled={busy} sx={uploadToolbarBtnSx}>
+            Reset
+          </Button>
           {busy && <CircularProgress size={16} thickness={5} />}
-          <Button
-            variant="outlined"
-            onClick={handleValidate}
-            disabled={busy}
-            sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}
-          >
+          <Button variant="outlined" onClick={handleValidate} disabled={busy} sx={uploadToolbarBtnSx}>
             Validate
           </Button>
           <Button
             variant="contained"
             disabled={!validRows || validRows.length === 0 || busy}
             onClick={handleStartQc}
-            sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
+            sx={{ ...uploadToolbarBtnSx, boxShadow: 'none' }}
           >
             Start QC
           </Button>
@@ -590,6 +628,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         >
           Choose file
           <input
+            ref={fileInputRef}
             type="file"
             hidden
             accept=".csv,.xlsx,.txt"

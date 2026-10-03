@@ -4,7 +4,11 @@ import { PageFrame } from '../components/layout/PageFrame'
 import { CredentialGroupCard } from '../components/credentials/CredentialGroupCard'
 import { CREDENTIAL_GROUPS, resolveCredentialSections } from '../config/credentialManifest'
 import { useLogs } from '../context/LogsContext'
-import { fetchCredentialsStatus, saveAllCredentials } from '../services/credentialsApi'
+import {
+  fetchCredentialDisplayValues,
+  fetchCredentialsStatus,
+  saveAllCredentials,
+} from '../services/credentialsApi'
 import { logCredentialEvent } from '../services/credentialLogging'
 import type { CredentialsStatusResponse } from '../types/credentials'
 import { useToast } from '../components/toast'
@@ -21,6 +25,14 @@ function emptyDrafts(): GroupDrafts {
   return out
 }
 
+function mergeDisplayDrafts(display: Record<string, Record<string, string>>): GroupDrafts {
+  const next = emptyDrafts()
+  for (const group of CREDENTIAL_GROUPS) {
+    next[group.id] = { ...(display[group.id] ?? {}) }
+  }
+  return next
+}
+
 export function CredentialsPage() {
   const { showToast } = useToast()
   const { appendLog } = useLogs()
@@ -32,8 +44,12 @@ export function CredentialsPage() {
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const next = await fetchCredentialsStatus()
-      setStatus(next)
+      const [nextStatus, display] = await Promise.all([
+        fetchCredentialsStatus(),
+        fetchCredentialDisplayValues(),
+      ])
+      setStatus(nextStatus)
+      setDrafts(mergeDisplayDrafts(display.groups))
     } finally {
       setLoading(false)
     }
@@ -72,13 +88,11 @@ export function CredentialsPage() {
   }, [])
 
   const saveAllCandidates = useMemo(() => {
-    return CREDENTIAL_GROUPS
-      .map((group) => {
-        const values = drafts[group.id] ?? {}
-        const hasValues = group.fields.some((f) => (values[f.storageKey] ?? '').trim().length > 0)
-        return hasValues ? { groupId: group.id, values } : null
-      })
-      .filter((item): item is { groupId: string; values: Record<string, string> } => item !== null)
+    return CREDENTIAL_GROUPS.map((group) => {
+      const values = drafts[group.id] ?? {}
+      const hasValues = group.fields.some((f) => (values[f.storageKey] ?? '').trim().length > 0)
+      return hasValues ? { groupId: group.id, values } : null
+    }).filter((item): item is { groupId: string; values: Record<string, string> } => item !== null)
   }, [drafts])
 
   const handleSaveAll = async () => {
@@ -111,9 +125,9 @@ export function CredentialsPage() {
   const storageHint =
     status?.storage === 'electron-env'
       ? status.encryptionAvailable
-        ? 'Secrets are encrypted at rest in app-local credentials.env (OS secure storage).'
-        : 'Stored in app-local credentials.env — enable OS secure storage for encryption.'
-      : 'Browser mode: limited localStorage fallback. Use the desktop app for encryption and live tests.'
+        ? 'Secrets are encrypted at rest in app-local credentials.env (OS secure storage). Saved values reload automatically when you reopen this page or restart the app.'
+        : 'Stored in app-local credentials.env — enable OS secure storage for encryption. Saved values reload automatically.'
+      : 'Browser mode: credentials persist in localStorage on this device. Use the desktop app for encryption and live tests.'
 
   return (
     <PageFrame

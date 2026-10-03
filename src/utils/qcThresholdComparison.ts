@@ -1,5 +1,11 @@
+import type { BrandAliasPair } from '../types/brandAlias'
 import type { AppSettings, QcThresholdSettings } from '../types/settings'
 import type { QcComparisonField, QcResult, QcVerdict } from '../types/qc'
+import { isBrandAliasMatch } from './brandAliasMatch'
+
+export type QcComparisonOptions = {
+  brandAliases?: readonly BrandAliasPair[]
+}
 
 export type QcCompareOutcome = 'MATCH' | 'MISMATCH' | 'REVIEW'
 
@@ -62,6 +68,7 @@ export function comparisonOutcomeForKey(
   sourceValue: string,
   targetValue: string,
   thresholds: QcThresholdSettings,
+  options?: QcComparisonOptions,
 ): QcCompareOutcome {
   switch (key) {
     case 'title': {
@@ -82,6 +89,13 @@ export function comparisonOutcomeForKey(
       if (variance <= thresholds.priceVariancePercent + 10) return 'REVIEW'
       return 'MISMATCH'
     }
+    case 'brand': {
+      const aliases = options?.brandAliases
+      if (aliases?.length && isBrandAliasMatch(sourceValue, targetValue, aliases)) {
+        return 'MATCH'
+      }
+      return exactCompareOutcome(sourceValue, targetValue)
+    }
     default:
       return exactCompareOutcome(sourceValue, targetValue)
   }
@@ -90,6 +104,7 @@ export function comparisonOutcomeForKey(
 export function deriveVerdictFromComparisons(
   comparisons: QcComparisonField[],
   thresholds: QcThresholdSettings,
+  options?: QcComparisonOptions,
 ): QcVerdict {
   let hasMismatch = false
   let hasReview = false
@@ -99,6 +114,7 @@ export function deriveVerdictFromComparisons(
       field.sourceValue,
       field.targetValue,
       thresholds,
+      options,
     )
     if (outcome === 'MISMATCH') hasMismatch = true
     if (outcome === 'REVIEW') hasReview = true
@@ -112,8 +128,9 @@ export function deriveVerdictFromComparisons(
 export function applyQcThresholdsToResult(
   result: QcResult,
   thresholds: Pick<AppSettings, keyof QcThresholdSettings>,
+  options?: QcComparisonOptions,
 ): QcResult {
-  const verdict = deriveVerdictFromComparisons(result.comparisons, thresholds)
+  const verdict = deriveVerdictFromComparisons(result.comparisons, thresholds, options)
   if (verdict === result.verdict) return result
   return { ...result, verdict }
 }

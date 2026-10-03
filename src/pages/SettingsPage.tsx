@@ -1,4 +1,12 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   Alert,
   Box,
@@ -12,10 +20,21 @@ import {
 } from '@mui/material'
 import { PageFrame } from '../components/layout/PageFrame'
 import { ConfirmDialog } from '../components/confirm'
+import { useToast } from '../components/toast'
 import { useSettings } from '../context/SettingsContext'
 import { useAppTheme } from '../theme'
 import { fontFamilyMono } from '../theme/typography'
-import { QC_THRESHOLD_KEYS, SCRAPING_BEHAVIOR_KEYS } from '../types/settings'
+import { QC_THRESHOLD_KEYS, SCRAPING_BEHAVIOR_KEYS, type AppSettings } from '../types/settings'
+
+const settingsToolbarBtnSx = {
+  height: 32,
+  fontSize: '12px',
+  fontWeight: 700,
+  letterSpacing: '0.04em',
+  borderRadius: 0.5,
+  boxShadow: 'none',
+  textTransform: 'uppercase',
+} as const
 
 const sectionPaperSx = {
   p: { xs: 1.75, sm: 2 },
@@ -66,12 +85,16 @@ const thresholdSliderSx = {
     borderRadius: 4,
     border: 'none',
   },
+  '& .MuiSlider-root': {
+    touchAction: 'none',
+  },
   '& .MuiSlider-thumb': {
     width: 18,
     height: 18,
     border: '2px solid',
     borderColor: 'background.paper',
     boxShadow: 1,
+    transition: 'box-shadow 150ms ease',
     '&:hover, &.Mui-focusVisible': {
       boxShadow: (theme: { palette: { mode: string } }) =>
         theme.palette.mode === 'dark'
@@ -96,6 +119,23 @@ const THRESHOLD_HINTS: Record<(typeof QC_THRESHOLD_KEYS)[number], string> = {
 const BEHAVIOR_LABELS: Record<(typeof SCRAPING_BEHAVIOR_KEYS)[number], string> = {
   reuseVendorSession: 'Reuse Vendor Session',
   headlessScraping: 'Headless Scraping',
+}
+
+const EXPORT_FORMAT_STORAGE_KEY = 'grand_qc_export_format'
+
+type ExportFormat = 'xlsx' | 'csv'
+
+function loadExportFormat(): ExportFormat {
+  try {
+    const stored = localStorage.getItem(EXPORT_FORMAT_STORAGE_KEY)
+    return stored === 'csv' ? 'csv' : 'xlsx'
+  } catch {
+    return 'xlsx'
+  }
+}
+
+function saveExportFormat(format: ExportFormat): void {
+  localStorage.setItem(EXPORT_FORMAT_STORAGE_KEY, format)
 }
 
 const BEHAVIOR_HINTS: Record<(typeof SCRAPING_BEHAVIOR_KEYS)[number], string> = {
@@ -128,7 +168,7 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, Math.round(value)))
 }
 
-function QcThresholdSlider({
+const QcThresholdSlider = memo(function QcThresholdSlider({
   label,
   hint,
   value,
@@ -139,6 +179,33 @@ function QcThresholdSlider({
   value: number
   onChange: (value: number) => void
 }) {
+  const [dragValue, setDragValue] = useState<number | null>(null)
+  const draggingRef = useRef(false)
+  const displayValue = dragValue ?? value
+
+  useEffect(() => {
+    if (!draggingRef.current) {
+      setDragValue(null)
+    }
+  }, [value])
+
+  const handleSliderChange = useCallback((_: Event, next: number | number[]) => {
+    draggingRef.current = true
+    setDragValue(clampPercent(next as number))
+  }, [])
+
+  const handleSliderChangeCommitted = useCallback(
+    (_: Event, next: number | number[]) => {
+      draggingRef.current = false
+      const nextValue = clampPercent(next as number)
+      setDragValue(null)
+      if (nextValue !== value) {
+        onChange(nextValue)
+      }
+    },
+    [onChange, value],
+  )
+
   return (
     <Box
       sx={{
@@ -175,17 +242,19 @@ function QcThresholdSlider({
             flexShrink: 0,
           }}
         >
-          {value}%
+          {displayValue}%
         </Typography>
       </Box>
       <Slider
-        value={value}
+        value={displayValue}
         min={0}
         max={100}
         step={1}
+        disableSwap
         aria-label={label}
         valueLabelDisplay="off"
-        onChange={(_, next) => onChange(clampPercent(next as number))}
+        onChange={handleSliderChange}
+        onChangeCommitted={handleSliderChangeCommitted}
         sx={thresholdSliderSx}
       />
       <Typography sx={{ fontSize: '11px', color: 'text.secondary', lineHeight: 1.5, mt: 0.25 }}>
@@ -193,12 +262,90 @@ function QcThresholdSlider({
       </Typography>
     </Box>
   )
+})
+
+function settingsEqual(a: AppSettings, b: AppSettings): boolean {
+  return (
+    QC_THRESHOLD_KEYS.every((key) => a[key] === b[key]) &&
+    SCRAPING_BEHAVIOR_KEYS.every((key) => a[key] === b[key])
+  )
+}
+
+function buildSettingsPatch(draft: AppSettings, saved: AppSettings): Partial<AppSettings> {
+  const patch: Partial<AppSettings> = {}
+  for (const key of [...QC_THRESHOLD_KEYS, ...SCRAPING_BEHAVIOR_KEYS]) {
+    if (draft[key] !== saved[key]) {
+      patch[key] = draft[key]
+    }
+  }
+  return patch
 }
 
 export function SettingsPage() {
   const { mode, setMode } = useAppTheme()
   const { settings, updateSettings, resetSettings } = useSettings()
+  const { showToast } = useToast()
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
+  const [draftSettings, setDraftSettings] = useState<AppSettings>(() => ({ ...settings }))
+  const [savedExportFormat, setSavedExportFormat] = useState<ExportFormat>(() => loadExportFormat())
+  const [draftExportFormat, setDraftExportFormat] = useState<ExportFormat>(() => loadExportFormat())
+  const [draftThemeMode, setDraftThemeMode] = useState<'light' | 'dark'>(() => mode)
+
+  useEffect(() => {
+    setDraftSettings({ ...settings })
+  }, [settings])
+
+  useEffect(() => {
+    setDraftThemeMode(mode)
+  }, [mode])
+
+  const isDirty = useMemo(
+    () =>
+      !settingsEqual(draftSettings, settings) ||
+      draftThemeMode !== mode ||
+      draftExportFormat !== savedExportFormat,
+    [draftSettings, settings, draftThemeMode, mode, draftExportFormat, savedExportFormat],
+  )
+
+  const handleSaveSettings = useCallback(() => {
+    const patch = buildSettingsPatch(draftSettings, settings)
+    const themeChanged = draftThemeMode !== mode
+    const exportChanged = draftExportFormat !== savedExportFormat
+
+    if (Object.keys(patch).length === 0 && !themeChanged && !exportChanged) {
+      showToast('No setting changes to save', 'info')
+      return
+    }
+
+    if (Object.keys(patch).length > 0) {
+      updateSettings(patch)
+    }
+    if (themeChanged) {
+      setMode(draftThemeMode)
+    }
+    if (exportChanged) {
+      saveExportFormat(draftExportFormat)
+      setSavedExportFormat(draftExportFormat)
+    }
+    showToast('Settings saved', 'success')
+  }, [
+    draftSettings,
+    settings,
+    draftThemeMode,
+    mode,
+    draftExportFormat,
+    savedExportFormat,
+    updateSettings,
+    setMode,
+    showToast,
+  ])
+
+  const handleDiscard = useCallback(() => {
+    setDraftSettings({ ...settings })
+    setDraftThemeMode(mode)
+    setDraftExportFormat(savedExportFormat)
+    showToast('Unsaved changes discarded', 'info')
+  }, [settings, mode, savedExportFormat, showToast])
 
   const thresholdFields = useMemo(
     () =>
@@ -206,19 +353,56 @@ export function SettingsPage() {
         key,
         label: THRESHOLD_LABELS[key],
         hint: THRESHOLD_HINTS[key],
-        value: settings[key],
+        value: draftSettings[key],
       })),
-    [settings],
+    [draftSettings],
   )
 
-  const handleThresholdChange = (key: (typeof QC_THRESHOLD_KEYS)[number], value: number) => {
-    updateSettings({ [key]: clampPercent(value) })
-  }
+  const thresholdChangeHandlers = useMemo(
+    () =>
+      Object.fromEntries(
+        QC_THRESHOLD_KEYS.map((key) => [
+          key,
+          (value: number) => {
+            setDraftSettings((prev) => {
+              const next = clampPercent(value)
+              if (prev[key] === next) return prev
+              return { ...prev, [key]: next }
+            })
+          },
+        ]),
+      ) as Record<(typeof QC_THRESHOLD_KEYS)[number], (value: number) => void>,
+    [],
+  )
+
+  const handleBehaviorChange = useCallback((key: (typeof SCRAPING_BEHAVIOR_KEYS)[number], checked: boolean) => {
+    setDraftSettings((prev) => ({ ...prev, [key]: checked }))
+  }, [])
 
   return (
     <PageFrame
       title="Settings"
       subtitle="QC thresholds, scraping behavior, and appearance."
+      actions={
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button
+            variant="outlined"
+            onClick={handleDiscard}
+            disabled={!isDirty}
+            sx={settingsToolbarBtnSx}
+          >
+            Discard
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSaveSettings}
+            disabled={!isDirty}
+            sx={settingsToolbarBtnSx}
+          >
+            Save
+          </Button>
+        </Box>
+      }
     >
       <Box
         sx={{
@@ -232,7 +416,7 @@ export function SettingsPage() {
       >
         <SettingsSection
           title="APPEARANCE"
-          description={`Theme is ${mode}. The header toggle uses the same switch.`}
+          description={`Theme is ${mode} when saved. The header toggle updates theme immediately; use Save to apply dropdown changes.`}
         >
           <Box
             sx={{
@@ -247,8 +431,8 @@ export function SettingsPage() {
               size="small"
               fullWidth
               label="Theme"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as 'light' | 'dark')}
+              value={draftThemeMode}
+              onChange={(e) => setDraftThemeMode(e.target.value as 'light' | 'dark')}
               sx={fieldSx}
             >
               <MenuItem value="dark" sx={{ fontSize: '12px' }}>Dark</MenuItem>
@@ -259,7 +443,8 @@ export function SettingsPage() {
               size="small"
               fullWidth
               label="Default export format"
-              defaultValue="xlsx"
+              value={draftExportFormat}
+              onChange={(e) => setDraftExportFormat(e.target.value as ExportFormat)}
               sx={fieldSx}
             >
               <MenuItem value="xlsx" sx={{ fontSize: '12px' }}>Excel (.xlsx)</MenuItem>
@@ -270,7 +455,7 @@ export function SettingsPage() {
 
         <SettingsSection
           title="QC THRESHOLDS"
-          description="Shared by live QC and Sandbox comparisons. Values save automatically (0–100%)."
+          description="Shared by live QC and Sandbox comparisons. Adjust sliders, then Save (0–100%)."
         >
           <Box
             sx={{
@@ -286,7 +471,7 @@ export function SettingsPage() {
                 label={field.label}
                 hint={field.hint}
                 value={field.value}
-                onChange={(value) => handleThresholdChange(field.key, value)}
+                onChange={thresholdChangeHandlers[field.key]}
               />
             ))}
           </Box>
@@ -315,8 +500,8 @@ export function SettingsPage() {
                 }}
               >
                 <Switch
-                  checked={settings[key]}
-                  onChange={(e) => updateSettings({ [key]: e.target.checked })}
+                  checked={draftSettings[key]}
+                  onChange={(e) => handleBehaviorChange(key, e.target.checked)}
                   sx={{ mt: 0.1, flexShrink: 0 }}
                 />
                 <Box sx={{ flex: 1, minWidth: 0 }}>

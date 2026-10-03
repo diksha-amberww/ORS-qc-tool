@@ -6,6 +6,7 @@ import {
   encryptionAvailable,
   getDecryptedValues,
   getFieldStatus,
+  getNonSecretDisplayValuesForGroups,
   saveCredentialFields,
 } from './credentialsStore.mjs'
 
@@ -29,6 +30,11 @@ export function registerCredentialsIpc() {
       }
     }
     return { groups, storage: 'electron-env', encryptionAvailable: await encryptionAvailable() }
+  })
+
+  ipcMain.handle('credentials:getDisplayValues', async () => {
+    const groups = await getNonSecretDisplayValuesForGroups(registry.groups)
+    return { groups }
   })
 
   ipcMain.handle('credentials:save', async (_event, payload) => {
@@ -56,6 +62,12 @@ export function registerCredentialsIpc() {
     }
 
     try {
+      const existing = await getDecryptedValues(meta.fieldKeys)
+      const merged = { ...existing, ...updates }
+      const missing = meta.requiredKeys.filter((k) => !String(merged[k] ?? '').trim())
+      if (missing.length > 0) {
+        return { ok: false, error: 'Fill all required fields before saving.' }
+      }
       await saveCredentialFields(updates, meta.secretKeys)
       return { ok: true }
     } catch (err) {
@@ -95,6 +107,13 @@ export function registerCredentialsIpc() {
       if (Object.keys(updates).length === 0) continue
 
       try {
+        const existing = await getDecryptedValues(meta.fieldKeys)
+        const merged = { ...existing, ...updates }
+        const missing = meta.requiredKeys.filter((k) => !String(merged[k] ?? '').trim())
+        if (missing.length > 0) {
+          errors.push({ groupId, error: 'Fill all required fields before saving.' })
+          continue
+        }
         await saveCredentialFields(updates, meta.secretKeys)
         savedGroupIds.push(groupId)
       } catch (err) {

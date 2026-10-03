@@ -7,6 +7,7 @@ import {
   comparisonOutcomeForKey,
   exactCompareOutcome,
   type QcCompareOutcome,
+  type QcComparisonOptions,
 } from '../utils/qcThresholdComparison'
 
 export type SandboxCompareOutcome = QcCompareOutcome
@@ -200,6 +201,7 @@ function thresholdOutcome(
   target: string,
   seed: QcVerdict,
   thresholds: QcThresholdSettings,
+  options?: QcComparisonOptions,
 ): SandboxCompareOutcome {
   if (seed === 'FAIL' && (key === 'title' || key === 'image' || key === 'price')) {
     return 'MISMATCH'
@@ -207,7 +209,7 @@ function thresholdOutcome(
   if (seed === 'MANUAL_REVIEW' && (key === 'title' || key === 'image' || key === 'price')) {
     return 'REVIEW'
   }
-  return comparisonOutcomeForKey(key, source, target, thresholds)
+  return comparisonOutcomeForKey(key, source, target, thresholds, options)
 }
 
 function deriveVerdict(comparisons: SandboxComparison[], seed: QcVerdict): QcVerdict {
@@ -221,6 +223,7 @@ function deriveVerdict(comparisons: SandboxComparison[], seed: QcVerdict): QcVer
 export function buildSandboxQcResult(
   row: InputRow,
   thresholds: QcThresholdSettings = DEFAULT_APP_SETTINGS,
+  options?: QcComparisonOptions,
 ): SandboxQcResult {
   const seed = seedFromRow(row)
   const source = buildVendorSource(row, seed)
@@ -241,6 +244,7 @@ export function buildSandboxQcResult(
         asinExtract.title,
         seed,
         thresholds,
+        options,
       ),
     },
     {
@@ -254,6 +258,7 @@ export function buildSandboxQcResult(
         asinExtract.imageUrl,
         seed,
         thresholds,
+        options,
       ),
     },
     {
@@ -261,14 +266,20 @@ export function buildSandboxQcResult(
       label: 'Price',
       sourceValue: vendorPrice,
       targetValue: amazonPrice,
-      outcome: thresholdOutcome('price', vendorPrice, amazonPrice, seed, thresholds),
+      outcome: thresholdOutcome('price', vendorPrice, amazonPrice, seed, thresholds, options),
     },
     {
       key: 'brand',
       label: 'Brand',
       sourceValue: vendorExtract.brand,
       targetValue: asinExtract.brand,
-      outcome: exactCompareOutcome(vendorExtract.brand, asinExtract.brand),
+      outcome: comparisonOutcomeForKey(
+        'brand',
+        vendorExtract.brand,
+        asinExtract.brand,
+        thresholds,
+        options,
+      ),
     },
     {
       key: 'model',

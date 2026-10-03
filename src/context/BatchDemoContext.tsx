@@ -3,6 +3,7 @@ import { SAMPLE_BATCH } from '../data/sampleBatch'
 import { toQcResult } from '../data/toQcResult'
 import { useAiUsage } from './AiUsageContext'
 import { useLogs } from './LogsContext'
+import { useBrandAliases } from './BrandAliasContext'
 import { useSettings } from './SettingsContext'
 import { applyQcThresholdsToResult } from '../utils/qcThresholdComparison'
 import type { QcProcessStatus, QcResult } from '../types/qc'
@@ -36,6 +37,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
   const { appendLog } = useLogs()
   const { recordUsage } = useAiUsage()
   const { settings } = useSettings()
+  const { aliasPairs } = useBrandAliases()
   const [completed, setCompleted] = useState<QcResult[]>([])
   const [status, setStatus] = useState<QcProcessStatus>('idle')
   const [startedAt, setStartedAt] = useState<number | null>(null)
@@ -149,7 +151,9 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       return
     }
     const timer = window.setTimeout(() => {
-      const result = applyQcThresholdsToResult(DEMO_QUEUE[completed.length], settings)
+      const result = applyQcThresholdsToResult(DEMO_QUEUE[completed.length], settings, {
+        brandAliases: aliasPairs,
+      })
       const nextCount = completed.length + 1
       const label = batchLabelRef.current ?? undefined
       const sku =
@@ -157,7 +161,11 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
         result.identity[0]?.value ??
         result.id
 
-      recordUsage(result.inputTokens ?? 0, result.outputTokens ?? 0)
+      const inTok = result.inputTokens ?? 0
+      const outTok = result.outputTokens ?? 0
+      if (inTok > 0 || outTok > 0) {
+        recordUsage(inTok, outTok)
+      }
       setCompleted((prev) => [...prev, result])
 
       appendLog({
@@ -200,7 +208,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       }
     }, TICK_MS)
     return () => window.clearTimeout(timer)
-  }, [status, completed.length, total, appendLog, recordUsage, settings])
+  }, [status, completed.length, total, appendLog, recordUsage, settings, aliasPairs])
 
   const value = useMemo(
     () => ({

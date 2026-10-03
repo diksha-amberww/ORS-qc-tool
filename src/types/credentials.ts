@@ -66,3 +66,7 @@ export type CredentialSaveAllResult = {
   savedGroupIds: string[]
   errors: { groupId: string; error: string }[]
 }
+
+export type CredentialDisplayValuesResponse = {
+  groups: Record<string, Record<string, string>>
+}

@@ -16,22 +16,17 @@ import {
   FormControlLabel,
   FormGroup,
   Paper,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
-import { QcProductImage } from '../components/compare'
-import { RawScrapeComparePair } from '../components/sandbox'
+import { RawScrapeComparePair, SandboxQcComparisons } from '../components/sandbox'
 import { QcVerdictChip } from '../components/status'
 import { useToast } from '../components/toast'
 import { useAiUsage } from '../context/AiUsageContext'
 import { useLogs } from '../context/LogsContext'
+import { useBrandAliases } from '../context/BrandAliasContext'
 import { useSettings } from '../context/SettingsContext'
 import { useAppTheme } from '../theme'
 import { fontFamilyMono } from '../theme/typography'
@@ -46,7 +41,6 @@ import {
 import {
   buildSandboxQcResult,
   buildSandboxTerminalScript,
-  type SandboxCompareOutcome,
   type SandboxQcResult,
   type SandboxTerminalLine,
 } from '../data/sandboxQc'
@@ -98,27 +92,6 @@ const pasteInputSx = {
     },
   },
 } as const
-
-function outcomeColor(o: SandboxCompareOutcome): 'success' | 'error' | 'warning' {
-  if (o === 'MATCH') return 'success'
-  if (o === 'MISMATCH') return 'error'
-  return 'warning'
-}
-
-function looksLikeUrl(value: string): boolean {
-  return /^https?:\/\//i.test(value.trim())
-}
-
-function ComparisonValueCell({ value }: { value: string }) {
-  if (looksLikeUrl(value)) {
-    return (
-      <Box sx={{ maxWidth: 168 }}>
-        <QcProductImage src={value} alt="Product" showUrl size="sm" />
-      </Box>
-    )
-  }
-  return <>{value}</>
-}
 
 const TabularColumnHeader = memo(function TabularColumnHeader({
   fields,
@@ -250,6 +223,7 @@ export function SandboxPage() {
   const { recordUsage } = useAiUsage()
   const { appendLog } = useLogs()
   const { settings } = useSettings()
+  const { aliasPairs } = useBrandAliases()
   const { mode } = useAppTheme()
   const isDark = mode === 'dark'
 
@@ -363,7 +337,7 @@ export function SandboxPage() {
 
     clearTimers()
     const gen = ++runGenRef.current
-    const result = buildSandboxQcResult(row, settings)
+    const result = buildSandboxQcResult(row, settings, { brandAliases: aliasPairs })
     const script = buildSandboxTerminalScript(row, result, {
       headlessScraping: settings.headlessScraping,
     })
@@ -402,7 +376,9 @@ export function SandboxPage() {
       setQcResult(result)
       setShowResults(true)
       setRunning(false)
-      recordUsage(result.inputTokens, result.outputTokens)
+      if (result.inputTokens > 0 || result.outputTokens > 0) {
+        recordUsage(result.inputTokens, result.outputTokens)
+      }
 
       const sku = result.identity.find((f) => f.key === 'sku')?.value ?? result.identity[0]?.value
       if (result.verdict === 'FAIL') {
@@ -717,83 +693,7 @@ export function SandboxPage() {
               alignItems: 'start',
             }}
           >
-            <Paper
-              sx={{
-                borderRadius: 0.5,
-                border: '1px solid',
-                borderColor: 'divider',
-                overflow: 'hidden',
-                maxHeight: { xs: 420, lg: 380 },
-                display: 'flex',
-                flexDirection: 'column',
-                minWidth: 0,
-              }}
-            >
-              <Box sx={{ px: 1.5, py: 0.85, borderBottom: '1px solid', borderColor: 'divider' }}>
-                <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em' }}>
-                  QC COMPARISONS · 6 FIELDS
-                </Typography>
-              </Box>
-              <Box sx={{ overflow: 'auto', minHeight: 0, flex: 1 }}>
-                <Table size="small" stickyHeader>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ fontSize: '10px', fontWeight: 500, color: 'text.secondary', width: 100 }}>
-                        Field
-                      </TableCell>
-                      <TableCell sx={{ fontSize: '10px', fontWeight: 500, color: 'text.secondary' }}>
-                        Vendor
-                      </TableCell>
-                      <TableCell sx={{ fontSize: '10px', fontWeight: 500, color: 'text.secondary' }}>
-                        ASIN
-                      </TableCell>
-                      <TableCell sx={{ fontSize: '10px', fontWeight: 500, color: 'text.secondary', width: 96 }}>
-                        Result
-                      </TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {qcResult.comparisons.map((field) => (
-                      <TableRow key={field.key}>
-                        <TableCell sx={{ fontSize: '11px', fontWeight: 700, verticalAlign: 'top' }}>
-                          {field.label}
-                        </TableCell>
-                        <TableCell
-                          sx={{
-                            fontSize: '11px',
-                            fontFamily: fontFamilyMono,
-                            verticalAlign: 'top',
-                            wordBreak: 'break-word',
-                            maxWidth: 200,
-                          }}
-                        >
-                          <ComparisonValueCell value={field.sourceValue} />
-                        </TableCell>
-                        <TableCell
-                          sx={{
-                            fontSize: '11px',
-                            fontFamily: fontFamilyMono,
-                            verticalAlign: 'top',
-                            wordBreak: 'break-word',
-                            maxWidth: 200,
-                          }}
-                        >
-                          <ComparisonValueCell value={field.targetValue} />
-                        </TableCell>
-                        <TableCell sx={{ verticalAlign: 'top' }}>
-                          <Chip
-                            size="small"
-                            label={field.outcome}
-                            color={outcomeColor(field.outcome)}
-                            sx={{ height: 20, fontSize: '9px', fontWeight: 700, borderRadius: 0.5 }}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Box>
-            </Paper>
+            <SandboxQcComparisons comparisons={qcResult.comparisons} isDark={isDark} />
 
             <Box
               sx={{

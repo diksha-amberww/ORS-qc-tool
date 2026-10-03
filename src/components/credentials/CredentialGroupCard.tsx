@@ -89,6 +89,11 @@ export function CredentialGroupCard({
     [group, draft],
   )
 
+  const canSave = useMemo(() => {
+    if (hasDraftValues) return true
+    return Object.values(editingSecrets).some(Boolean)
+  }, [hasDraftValues, editingSecrets])
+
   const handleSave = async () => {
     setSaving(true)
     try {
@@ -258,7 +263,7 @@ export function CredentialGroupCard({
         <Button
           variant="contained"
           size="small"
-          disabled={saving || !hasDraftValues}
+          disabled={saving || !canSave}
           onClick={handleSave}
           sx={{ height: 30, fontSize: '11px', fontWeight: 600, borderRadius: 0.5 }}
         >

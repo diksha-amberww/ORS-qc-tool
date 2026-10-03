@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Box, Button, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
-import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
+import { Box, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { PageFrame } from '../components/layout/PageFrame'
-import { useToast } from '../components/toast'
+import { ExportVendorIdentity, FullExport, PartialExport } from '../components/export'
 import { QcVerdictChip } from '../components/status'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { useAppTheme } from '../theme'
@@ -29,12 +28,10 @@ function formatSpeedPerSku(startedAt: number | null, completedCount: number, now
 
 export function ExportPage() {
   const { completed, total, status, startedAt } = useBatchDemo()
-  const { showToast } = useToast()
   const { mode } = useAppTheme()
   const [now, setNow] = useState(() => Date.now())
   const isDark = mode === 'dark'
 
-  // Keep speed / elapsed counters live while QC is running.
   useEffect(() => {
     if (status !== 'running') {
       setNow(Date.now())
@@ -59,7 +56,6 @@ export function ExportPage() {
   const remaining = Math.max(total - completed.length, 0)
   const speedLabel = formatSpeedPerSku(startedAt, completed.length, now)
 
-  /** Newest first, capped for preview only — does not truncate `completed`. */
   const previewRows = useMemo(
     () => [...completed].reverse().slice(0, EXPORT_PREVIEW_LIMIT),
     [completed],
@@ -95,19 +91,20 @@ export function ExportPage() {
   return (
     <PageFrame
       title="Export"
-      subtitle="Live QC progress and a short preview. Download uses the full result set when the batch finishes."
-      actions={
-        <Button
-          variant="contained"
-          startIcon={<FileDownloadOutlinedIcon sx={{ fontSize: 16 }} />}
-          onClick={() => showToast(`QC_Report (${completed.length} rows) ready`, 'success')}
-          disabled={completed.length === 0}
-          sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
-        >
-          Download workbook
-        </Button>
-      }
+      subtitle="Partial · full batch · verdict filters"
     >
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' },
+          gap: 1.5,
+        }}
+      >
+        <PartialExport />
+        <ExportVendorIdentity />
+        <FullExport />
+      </Box>
+
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 1.5 }}>
         {statusBoxes.map((box) => (
           <Paper

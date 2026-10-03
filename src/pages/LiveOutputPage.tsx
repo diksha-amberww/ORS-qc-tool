@@ -4,7 +4,7 @@ import { PageFrame } from '../components/layout/PageFrame'
 import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { ComparisonDialog } from '../components/compare/ComparisonDialog'
-import { QcControlBar } from '../components/live/QcControlBar'
+import { QcControlBar, liveOutputControlBtnSx } from '../components/live/QcControlBar'
 import { QcVerdictChip } from '../components/status'
 import type { QcIdentityField, QcResult } from '../types/qc'
 
@@ -61,12 +61,7 @@ export function LiveOutputPage() {
       subtitle="QC results stream in as each product finishes. Comparison fields adapt to the vendor tool."
       actions={
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={reset}
-            sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}
-          >
+          <Button variant="outlined" onClick={reset} sx={liveOutputControlBtnSx}>
             Reset
           </Button>
           <QcControlBar
@@ -145,9 +140,9 @@ export function LiveOutputPage() {
                   )}
                   <TableCell align="right">
                     <Button
-                      size="small"
+                      variant="outlined"
                       onClick={() => setViewResult(result)}
-                      sx={{ minWidth: 0, fontSize: '11px', fontWeight: 600 }}
+                      sx={liveOutputControlBtnSx}
                     >
                       View
                     </Button>

@@ -135,6 +135,27 @@ export async function encryptionAvailable() {
 }
 
 /**
+ * Plaintext credential fields safe to show in the UI (non-secrets only).
+ * @param {Record<string, { fieldKeys: string[], secretKeys: string[] }>} registryGroups
+ */
+export async function getNonSecretDisplayValuesForGroups(registryGroups) {
+  const map = await readMap()
+  const groups = {}
+  for (const [groupId, meta] of Object.entries(registryGroups)) {
+    const secretSet = new Set(meta.secretKeys)
+    groups[groupId] = {}
+    for (const key of meta.fieldKeys) {
+      if (secretSet.has(key)) continue
+      const raw = map.get(key)
+      if (raw && String(raw).length > 0) {
+        groups[groupId][key] = String(raw)
+      }
+    }
+  }
+  return groups
+}
+
+/**
  * @param {string[]} keys
  */
 export async function clearCredentialFields(keys) {

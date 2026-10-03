@@ -10,10 +10,14 @@ import {
   Box,
   Button,
   Chip,
+  IconButton,
   Paper,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material'
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
 import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
@@ -27,6 +31,7 @@ import type { QcLogEntry } from '../types/log'
 
 const PAGE_SIZE_OPTIONS = [...DEFAULT_PAGE_SIZE_OPTIONS]
 const DEFAULT_PAGE_SIZE = 50
+const COPY_SUCCESS_RESET_MS = 2000
 
 function formatTimestamp(at: number): string {
   try {
@@ -46,76 +51,20 @@ function formatTimestamp(at: number): string {
   }
 }
 
-/** Compact pill toggle — height matches sibling action buttons (32px). */
-const AutoScrollToggle = memo(function AutoScrollToggle({
-  checked,
-  onChange,
-}: {
-  checked: boolean
-  onChange: (next: boolean) => void
-}) {
-  const { mode } = useAppTheme()
-  const isDark = mode === 'dark'
+const LOGS_HEADER_COLUMNS = ['Timestamp', 'Category', 'Message'] as const
 
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label="Auto-scroll"
-      onClick={() => onChange(!checked)}
-      className="inline-flex cursor-pointer items-center gap-2.5 select-none transition-colors duration-150"
-      style={{
-        height: 32,
-        boxSizing: 'border-box',
-        padding: '0 12px',
-        borderRadius: 2,
-        border: `1px solid ${
-          checked ? (isDark ? '#3b82f6' : '#2563eb') : isDark ? '#3f3f46' : '#d4d4d8'
-        }`,
-        backgroundColor: checked
-          ? isDark
-            ? 'rgba(37, 99, 235, 0.18)'
-            : 'rgba(37, 99, 235, 0.08)'
-          : isDark
-            ? 'transparent'
-            : '#ffffff',
-      }}
-    >
-      <span
-        aria-hidden
-        className="relative inline-flex shrink-0 items-center rounded-full transition-colors duration-150"
-        style={{
-          width: 36,
-          height: 20,
-          backgroundColor: checked ? '#2563eb' : isDark ? '#3f3f46' : '#d4d4d8',
-        }}
-      >
-        <span
-          className="absolute rounded-full bg-white transition-transform duration-150"
-          style={{
-            top: 2,
-            left: 2,
-            width: 16,
-            height: 16,
-            transform: checked ? 'translateX(16px)' : 'translateX(0)',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.35)',
-          }}
-        />
-      </span>
-      <span
-        className="leading-none"
-        style={{
-          fontSize: 12,
-          fontWeight: 600,
-          color: isDark ? '#f4f4f5' : '#18181b',
-        }}
-      >
-        Auto-scroll
-      </span>
-    </button>
-  )
-})
+function formatLogEntryForCopy(entry: QcLogEntry): string {
+  const ts = formatTimestamp(entry.at)
+  const meta = [entry.batchLabel, entry.detail].filter(Boolean).join(' · ')
+  if (meta) {
+    return `${ts}\t${entry.category}\t${entry.message}\t${meta}`
+  }
+  return `${ts}\t${entry.category}\t${entry.message}`
+}
+
+function buildFilteredLogsClipboardText(entries: QcLogEntry[]): string {
+  return entries.map(formatLogEntryForCopy).join('\n')
+}
 
 const CategoryChip = memo(function CategoryChip({
   category,
@@ -261,8 +210,10 @@ export function LogsPage() {
   /** `null` = ALL (no category filter). Single-select only. */
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [autoScroll, setAutoScroll] = useState(false)
+  const [copySucceeded, setCopySucceeded] = useState(false)
   const listRef = useRef<HTMLDivElement | null>(null)
   const prevLenRef = useRef(logs.length)
+  const copyResetTimerRef = useRef<number | null>(null)
 
   const categoryCounts = useMemo(() => {
     const map = new Map<string, number>()
@@ -288,7 +239,6 @@ export function LogsPage() {
   // Chronological (oldest → newest) for natural container auto-scroll.
   const { start, end } = getPageItemRange(page, pageSize, filtered.length)
   const visibleRows = filtered.slice(start, end)
-  const totalPages = Math.max(1, Math.ceil(Math.max(filtered.length, 1) / pageSize) || 1)
 
   const selectCategory = useCallback((category: string) => {
     // Single-select: choosing another filter replaces the previous one.
@@ -305,24 +255,71 @@ export function LogsPage() {
     showToast('Logs cleared', 'info')
   }, [clearLogs, showToast])
 
-  // When auto-scroll is on and new logs arrive, jump to last page and scroll the list only.
   useEffect(() => {
-    const grew = logs.length > prevLenRef.current
-    prevLenRef.current = logs.length
-    if (!autoScroll || !grew) return
+    return () => {
+      if (copyResetTimerRef.current != null) {
+        window.clearTimeout(copyResetTimerRef.current)
+      }
+    }
+  }, [])
 
-    const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
-    setPage(lastPage)
+  const handleCopyFiltered = useCallback(async () => {
+    if (filtered.length === 0) {
+      showToast('No logs to copy for the current filter', 'info')
+      return
+    }
+    const text = buildFilteredLogsClipboardText(filtered)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopySucceeded(true)
+      if (copyResetTimerRef.current != null) {
+        window.clearTimeout(copyResetTimerRef.current)
+      }
+      copyResetTimerRef.current = window.setTimeout(() => {
+        setCopySucceeded(false)
+        copyResetTimerRef.current = null
+      }, COPY_SUCCESS_RESET_MS)
+    } catch {
+      setCopySucceeded(false)
+      showToast('Could not copy logs to clipboard', 'error')
+    }
+  }, [filtered, showToast])
 
-    // Double rAF: wait for paginated rows to paint inside this container only.
-    const id = window.requestAnimationFrame(() => {
+  const scrollListToBottom = useCallback(() => {
+    window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         if (!listRef.current) return
         listRef.current.scrollTop = listRef.current.scrollHeight
       })
     })
-    return () => window.cancelAnimationFrame(id)
+  }, [])
+
+  const toggleAutoScroll = useCallback(() => {
+    setAutoScroll((prev) => {
+      const next = !prev
+      if (next) {
+        const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
+        setPage(lastPage)
+        scrollListToBottom()
+      }
+      return next
+    })
+  }, [filtered.length, pageSize, scrollListToBottom])
+
+  // When auto-scroll is on and new logs arrive, jump to last page.
+  useEffect(() => {
+    const grew = logs.length > prevLenRef.current
+    prevLenRef.current = logs.length
+    if (!autoScroll || !grew) return
+    const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
+    setPage(lastPage)
   }, [logs.length, filtered.length, autoScroll, pageSize])
+
+  // Scroll the log container after the last page renders.
+  useEffect(() => {
+    if (!autoScroll) return
+    scrollListToBottom()
+  }, [autoScroll, page, pageSize, filtered.length, logs.length, scrollListToBottom])
 
   // Keep page in range when filters shrink the result set.
   useEffect(() => {
@@ -339,20 +336,48 @@ export function LogsPage() {
       title="Logs"
       subtitle="Color-coded tool events with search, filters, and container-only auto-scroll."
       actions={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <AutoScrollToggle
-            checked={autoScroll}
-            onChange={(checked) => {
-              setAutoScroll(checked)
-              if (checked) {
-                const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
-                setPage(lastPage)
-                requestAnimationFrame(() => {
-                  if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
-                })
-              }
-            }}
-          />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <Tooltip title={copySucceeded ? 'Copied' : 'Copy logs matching current search and filter'}>
+            <span>
+              <IconButton
+                size="small"
+                onClick={() => void handleCopyFiltered()}
+                disabled={filtered.length === 0}
+                aria-label={copySucceeded ? 'Logs copied to clipboard' : 'Copy filtered logs'}
+                sx={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 0.5,
+                  border: '1px solid',
+                  borderColor: copySucceeded ? 'success.main' : 'divider',
+                  color: copySucceeded ? 'success.main' : 'text.secondary',
+                  bgcolor: copySucceeded
+                    ? (theme) =>
+                        theme.palette.mode === 'dark'
+                          ? 'rgba(34, 197, 94, 0.16)'
+                          : 'rgba(34, 197, 94, 0.14)'
+                    : 'transparent',
+                  transition:
+                    'color 160ms ease, border-color 160ms ease, background-color 160ms ease',
+                  '&:hover': {
+                    color: copySucceeded ? 'success.main' : 'text.primary',
+                    bgcolor: copySucceeded
+                      ? (theme) =>
+                          theme.palette.mode === 'dark'
+                            ? 'rgba(34, 197, 94, 0.22)'
+                            : 'rgba(34, 197, 94, 0.2)'
+                      : 'action.hover',
+                  },
+                }}
+              >
+                {copySucceeded ? (
+                  <CheckRoundedIcon sx={{ fontSize: 18 }} />
+                ) : (
+                  <ContentCopyOutlinedIcon sx={{ fontSize: 16 }} />
+                )}
+              </IconButton>
+            </span>
+          </Tooltip>
           <Button
             variant="outlined"
             color="inherit"
@@ -458,6 +483,52 @@ export function LogsPage() {
           }}
         >
           <Box
+            role="switch"
+            aria-checked={autoScroll}
+            aria-label="Auto-scroll log list"
+            onClick={toggleAutoScroll}
+            sx={{
+              display: { xs: 'flex', sm: 'none' },
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: 1.25,
+              py: 0.75,
+              borderBottom: '1px solid',
+              borderColor: autoScroll ? 'success.main' : 'divider',
+              bgcolor: autoScroll
+                ? mode === 'dark'
+                  ? 'rgba(34, 197, 94, 0.12)'
+                  : 'rgba(34, 197, 94, 0.14)'
+                : 'action.hover',
+              cursor: 'pointer',
+            }}
+          >
+            <Typography
+              sx={{
+                fontSize: '10px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                color: autoScroll ? 'success.main' : 'text.secondary',
+              }}
+            >
+              LOG LIST HEADER
+            </Typography>
+            <Typography
+              sx={{
+                fontSize: '10px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                color: autoScroll ? 'success.main' : 'text.secondary',
+              }}
+            >
+              AUTO-SCROLL {autoScroll ? 'ON' : 'OFF'}
+            </Typography>
+          </Box>
+          <Box
+            role="switch"
+            aria-checked={autoScroll}
+            aria-label="Auto-scroll log list"
+            onClick={toggleAutoScroll}
             sx={{
               display: { xs: 'none', sm: 'grid' },
               gridTemplateColumns: '158px 132px minmax(0, 1fr)',
@@ -465,16 +536,30 @@ export function LogsPage() {
               px: 1.25,
               py: 0.75,
               borderBottom: '1px solid',
-              borderColor: 'divider',
-              bgcolor: 'action.hover',
+              borderColor: autoScroll ? 'success.main' : 'divider',
+              bgcolor: autoScroll
+                ? mode === 'dark'
+                  ? 'rgba(34, 197, 94, 0.12)'
+                  : 'rgba(34, 197, 94, 0.14)'
+                : 'action.hover',
+              cursor: 'pointer',
+              userSelect: 'none',
+              transition: 'background-color 120ms ease, border-color 120ms ease',
             }}
           >
-            {['Timestamp', 'Category', 'Message'].map((h) => (
+            {LOGS_HEADER_COLUMNS.map((h) => (
               <Typography
                 key={h}
-                sx={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary' }}
+                sx={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  letterSpacing: '0.04em',
+                  color: autoScroll ? 'success.main' : 'text.secondary',
+                }}
               >
-                {h.toUpperCase()}
+                {h === 'Message'
+                  ? `MESSAGE · AUTO-SCROLL ${autoScroll ? 'ON' : 'OFF'}`
+                  : h.toUpperCase()}
               </Typography>
             ))}
           </Box>
@@ -511,12 +596,6 @@ export function LogsPage() {
             boundaryCount={3}
           />
         </Paper>
-
-        {autoScroll && (
-          <Typography sx={{ fontSize: '11px', color: 'text.secondary' }}>
-            Auto-scroll is on — only this log list scrolls when new events arrive (page {page}/{totalPages}).
-          </Typography>
-        )}
       </Box>
     </PageFrame>
   )
