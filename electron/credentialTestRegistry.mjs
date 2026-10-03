@@ -1,4 +1,6 @@
 import net from 'node:net'
+import { fetchLwaAccessToken } from './amazon/lwaToken.mjs'
+import { testBitrix24Connection } from './bitrix24/bitrix24Api.mjs'
 
 const REDACT =
   /(?:sk-[a-zA-Z0-9_-]{8,}|xox[baprs]-\S+|Bearer\s+\S+|password[=:]\s*\S+|api[_-]?key[=:]\s*\S+)/gi
@@ -188,49 +190,20 @@ async function testHttpBearer(values, config, log) {
 }
 
 async function testAmazonSpApi(values, log) {
-  const clientId = values.SP_API_CLIENT_ID?.trim()
-  const clientSecret = values.SP_API_CLIENT_SECRET?.trim()
-  const refreshToken = values.SP_API_REFRESH_TOKEN?.trim()
-
-  if (!clientId || !clientSecret || !refreshToken) {
-    logLine(log, 'Missing LWA client ID, client secret, or refresh token.')
-    return { ok: false, message: 'Save required SP-API credentials before testing.', log }
-  }
-
   logLine(log, 'POST api.amazon.com/auth/o2/token (refresh_token grant)')
-  const body = new URLSearchParams({
-    grant_type: 'refresh_token',
-    refresh_token: refreshToken,
-    client_id: clientId,
-    client_secret: clientSecret,
+  const lwa = await fetchLwaAccessToken({
+    clientId: values.SP_API_CLIENT_ID,
+    clientSecret: values.SP_API_CLIENT_SECRET,
+    refreshToken: values.SP_API_REFRESH_TOKEN,
   })
 
-  const res = await fetch('https://api.amazon.com/auth/o2/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  })
-
-  logLine(log, `HTTP ${res.status} ${res.statusText}`)
-
-  if (res.status === 401 || res.status === 400) {
-    let snippet = ''
-    try {
-      const json = await res.json()
-      snippet = json?.error_description ?? json?.error ?? ''
-    } catch {
-      snippet = (await res.text().catch(() => '')).slice(0, 80)
-    }
-    if (snippet) logLine(log, `Response: ${String(snippet).slice(0, 120)}`)
+  if (!lwa.ok) {
+    logLine(log, lwa.error)
     return { ok: false, message: 'Amazon LWA authentication failed. Check SP-API credentials.', log }
   }
 
-  if (res.ok) {
-    logLine(log, 'Access token issued successfully.')
-    return { ok: true, message: 'Amazon SP-API credentials validated (LWA token refresh).', log }
-  }
-
-  return { ok: false, message: 'Could not verify Amazon SP-API credentials.', log }
+  logLine(log, 'Access token issued successfully.')
+  return { ok: true, message: 'Amazon SP-API credentials validated (LWA token refresh).', log }
 }
 
 async function testPortalReachability(values, config, log) {
@@ -269,7 +242,25 @@ async function testPortalReachability(values, config, log) {
   }
 }
 
+async function testBitrix24Webhook(values, _config, log) {
+  const webhookUrl = values.BITRIX24_WEBHOOK_URL?.trim()
+  const apiToken = values.BITRIX24_API_TOKEN?.trim()
+  if (!webhookUrl && !apiToken) {
+    logLine(log, 'Missing webhook URL and API token.')
+    return { ok: false, message: 'Save webhook URL or API token before testing.', log }
+  }
+  logLine(log, 'GET user.current via Bitrix24 REST')
+  const result = await testBitrix24Connection({ webhookUrl, apiToken })
+  if (!result.ok) {
+    logLine(log, result.error ?? 'Connection failed')
+    return { ok: false, message: result.error ?? 'Bitrix24 connection failed.', log }
+  }
+  logLine(log, result.message ?? 'OK')
+  return { ok: true, message: result.message ?? 'Bitrix24 connection verified.', log }
+}
+
 const HANDLERS = {
+  bitrix24_webhook: (values, _config, log) => testBitrix24Webhook(values, _config, log),
   anthropic_api: (values, _config, log) => testAnthropic(values, log),
   openai_api: (values, _config, log) => testOpenAi(values, log),
   http_bearer: (values, config, log) => testHttpBearer(values, config, log),

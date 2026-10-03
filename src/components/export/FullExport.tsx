@@ -1,8 +1,10 @@
 import { useBatchDemo } from '../../context/BatchDemoContext'
+import { useQcToolVendorDisplayName } from '../../context/QcToolConfigContext'
 import { ExportBatchPanel } from './ExportBatchPanel'
 
 export function FullExport() {
   const { completed, total } = useBatchDemo()
+  const vendorDisplayName = useQcToolVendorDisplayName()
   const batchComplete = total > 0 && completed.length >= total
 
   const statusText = batchComplete
@@ -14,6 +16,8 @@ export function FullExport() {
       title="FULL EXPORT"
       statusText={statusText}
       rows={completed}
+      batchTotal={total}
+      vendorDisplayName={vendorDisplayName}
       exportEnabled={batchComplete}
       exportScope="full"
     />

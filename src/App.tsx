@@ -3,7 +3,8 @@ import { Box } from '@mui/material'
 import { ThemeContextProvider } from './theme'
 import { AiUsageProvider } from './context/AiUsageContext'
 import { QcToolConfigProvider } from './context/QcToolConfigContext'
-import { BatchDemoProvider, useBatchDemo } from './context/BatchDemoContext'
+import { BatchDemoProvider, useBatchDemo, type StartQcPayload } from './context/BatchDemoContext'
+import { ErrorEngineProvider } from './context/ErrorEngineContext'
 import { LogsProvider } from './context/LogsContext'
 import { BrandAliasProvider } from './context/BrandAliasContext'
 import { SettingsProvider } from './context/SettingsContext'
@@ -19,6 +20,9 @@ import { AiCostsPage } from './pages/AiCostsPage'
 import { CredentialsPage } from './pages/CredentialsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { BrandAliasPage } from './pages/BrandAliasPage'
+import { Bitrix24IntegrationPage } from './pages/Bitrix24IntegrationPage'
+import { Bitrix24SettingsProvider } from './context/Bitrix24SettingsContext'
+import { Bitrix24NotificationBridge } from './context/Bitrix24NotificationBridge'
 
 const NAV_KEYS: NavItemKey[] = [
   'upload',
@@ -30,6 +34,7 @@ const NAV_KEYS: NavItemKey[] = [
   'credentials',
   'settings',
   'brandAlias',
+  'bitrix24',
 ]
 
 function AppShell() {
@@ -37,10 +42,13 @@ function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const { start } = useBatchDemo()
 
-  const handleStartQc = useCallback(() => {
-    start()
-    setActiveTab('live')
-  }, [start])
+  const handleStartQc = useCallback(
+    async (payload: StartQcPayload) => {
+      await start(payload)
+      setActiveTab('live')
+    },
+    [start],
+  )
 
   const pageNodes = useMemo(
     () => ({
@@ -53,6 +61,7 @@ function AppShell() {
       credentials: <CredentialsPage />,
       settings: <SettingsPage />,
       brandAlias: <BrandAliasPage />,
+      bitrix24: <Bitrix24IntegrationPage />,
     }),
     [handleStartQc],
   )
@@ -94,15 +103,21 @@ function App() {
       <ToastProvider>
         <LogsProvider>
           <SettingsProvider>
-            <QcToolConfigProvider>
-              <BrandAliasProvider>
-                <AiUsageProvider>
-                  <BatchDemoProvider>
-                    <AppShell />
-                  </BatchDemoProvider>
-                </AiUsageProvider>
-              </BrandAliasProvider>
-            </QcToolConfigProvider>
+            <Bitrix24SettingsProvider>
+              <QcToolConfigProvider>
+                <BrandAliasProvider>
+                  <AiUsageProvider>
+                    <ErrorEngineProvider>
+                      <BatchDemoProvider>
+                        <Bitrix24NotificationBridge>
+                          <AppShell />
+                        </Bitrix24NotificationBridge>
+                      </BatchDemoProvider>
+                    </ErrorEngineProvider>
+                  </AiUsageProvider>
+                </BrandAliasProvider>
+              </QcToolConfigProvider>
+            </Bitrix24SettingsProvider>
           </SettingsProvider>
         </LogsProvider>
       </ToastProvider>

@@ -44,6 +44,8 @@ import {
   type SandboxQcResult,
   type SandboxTerminalLine,
 } from '../data/sandboxQc'
+import { VENDOR_INTEGRATION_ID } from '../config/vendorIntegration'
+import { listingQcPayloadToSandboxQcResult } from '../services/qc/listingQcMapper'
 import { formatUsd } from '../utils/aiPricing'
 import { getLogCategoryTone } from '../utils/logCategoryStyles'
 import {
@@ -317,7 +319,7 @@ export function SandboxPage() {
     applySavedFields(uploadIds, 'Copied columns from Upload')
   }
 
-  const handleRun = () => {
+  const handleRun = async () => {
     if (running) return
     if (savedFields.length === 0) {
       setErrors(['Save column configuration before running Sandbox QC'])
@@ -337,7 +339,33 @@ export function SandboxPage() {
 
     clearTimers()
     const gen = ++runGenRef.current
-    const result = buildSandboxQcResult(row, settings, { brandAliases: aliasPairs })
+
+    let result: SandboxQcResult
+    const qcBridge = window.electronAPI?.qc
+    if (qcBridge?.processRow) {
+      const backend = await qcBridge.processRow({
+        row,
+        rowIndex: 0,
+        headless: settings.headlessScraping,
+        vendorId: VENDOR_INTEGRATION_ID,
+        settings: {
+          titleSimilarityPercent: settings.titleSimilarityPercent,
+          imageSimilarityPercent: settings.imageSimilarityPercent,
+        },
+        brandAliases: [...aliasPairs],
+      })
+      if (!backend.ok) {
+        setErrors([backend.error])
+        setQcResult(null)
+        setShowResults(false)
+        setTerminalLines([])
+        return
+      }
+      result = listingQcPayloadToSandboxQcResult(backend.result)
+    } else {
+      result = buildSandboxQcResult(row, settings, { brandAliases: aliasPairs })
+    }
+
     const script = buildSandboxTerminalScript(row, result, {
       headlessScraping: settings.headlessScraping,
     })

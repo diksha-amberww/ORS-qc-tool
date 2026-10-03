@@ -1,10 +1,11 @@
 import {
   memo,
+  startTransition,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
-  useTransition,
   type ChangeEvent,
   type RefObject,
 } from 'react'
@@ -24,7 +25,6 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   Typography,
 } from '@mui/material'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
@@ -41,10 +41,12 @@ import {
 import {
   buildPastePlaceholder,
   buildSamplePaste,
-  parseDelimitedText,
-  validateRows,
   type InputRow,
 } from '../utils/inputParse'
+import { validateUpload, startQcBatch } from '../services/qcApi'
+import { QC_UPLOAD_MAX_BYTES } from '../services/qc/qcUploadValidation'
+import { QC_VALIDATE_PREVIEW_ROWS } from '../types/qcUpload'
+import type { StartQcPayload } from '../context/BatchDemoContext'
 import { fontFamilyMono } from '../theme/typography'
 
 /**
@@ -62,44 +64,35 @@ const uploadToolbarBtnSx = {
   borderRadius: 0.5,
 } as const
 
-const pasteInputSx = {
+/** Native textarea — much lighter than MUI TextField for 10k+ line pastes. */
+const pasteTextareaSx = {
+  display: 'block',
   width: '100%',
+  minHeight: '12rem',
+  boxSizing: 'border-box',
+  m: 0,
+  px: 1.5,
+  py: 1.25,
+  border: 'none',
+  outline: 'none',
+  resize: 'vertical',
+  fontFamily: fontFamilyMono,
+  fontSize: '12px',
+  fontWeight: 600,
+  lineHeight: 1.5,
+  whiteSpace: 'pre',
+  overflowX: 'auto',
   bgcolor: 'background.paper',
-  '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
-  '& .MuiInputBase-root': {
-    width: '100%',
-    fontFamily: fontFamilyMono,
-    fontSize: '12px',
-    fontWeight: 600,
-    borderRadius: 0,
-    alignItems: 'flex-start',
-    bgcolor: 'background.paper',
-    color: 'text.primary',
-    tabSize: COLUMN_WIDTH_CH,
-    MozTabSize: COLUMN_WIDTH_CH,
-    '&.Mui-disabled': {
-      bgcolor: 'background.paper',
-    },
-  },
-  '& .MuiInputBase-input': {
-    width: '100% !important',
-    boxSizing: 'border-box',
-    px: 1.5,
-    py: 1.25,
-    whiteSpace: 'pre',
-    overflowX: 'auto',
-    bgcolor: 'background.paper',
-    color: 'text.primary',
-    WebkitTextFillColor: 'inherit',
-    tabSize: COLUMN_WIDTH_CH,
-    MozTabSize: COLUMN_WIDTH_CH,
-    '&.Mui-disabled': {
-      bgcolor: 'background.paper',
-      WebkitTextFillColor: 'inherit',
-      opacity: 1,
-    },
+  color: 'text.primary',
+  tabSize: COLUMN_WIDTH_CH,
+  MozTabSize: COLUMN_WIDTH_CH,
+  '&:disabled': {
+    opacity: 1,
+    cursor: 'not-allowed',
   },
 } as const
+
+const INPUT_FIELDS_DEBOUNCE_MS = 120
 
 const TabularColumnHeader = memo(function TabularColumnHeader({
   fields,
@@ -185,19 +178,67 @@ const PasteDataInput = memo(function PasteDataInput({
     [fields],
   )
 
+  const handleInput = useCallback(() => {
+    onUserEdit()
+  }, [onUserEdit])
+
   return (
-    <TextField
+    <Box
       key={resetKey}
-      multiline
-      minRows={8}
-      fullWidth
+      component="textarea"
+      ref={inputRef}
       defaultValue={defaultValue}
-      inputRef={inputRef}
-      onInput={onUserEdit}
+      onInput={handleInput}
       placeholder={placeholder}
       disabled={disabled}
-      sx={pasteInputSx}
+      spellCheck={false}
+      aria-label="Paste product data"
+      sx={pasteTextareaSx}
     />
+  )
+})
+
+const InputFieldsPanel = memo(function InputFieldsPanel({
+  draftIdSet,
+  draftDirty,
+  onToggle,
+  onSave,
+}: {
+  draftIdSet: ReadonlySet<string>
+  draftDirty: boolean
+  onToggle: (id: string) => void
+  onSave: () => void
+}) {
+  return (
+    <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
+      <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 0.5 }}>Input fields</Typography>
+      <Typography sx={{ fontSize: '12px', color: 'text.secondary', mb: 1.5 }}>
+        Check the columns required for this vendor QC tool, then click Save.
+      </Typography>
+      <FormGroup row sx={{ gap: 0.5, mb: 1.5 }}>
+        {AVAILABLE_INPUT_FIELDS.map((field) => (
+          <FormControlLabel
+            key={field.id}
+            control={
+              <Checkbox
+                size="small"
+                checked={draftIdSet.has(field.id)}
+                onChange={() => onToggle(field.id)}
+              />
+            }
+            label={<Typography sx={{ fontSize: '12px' }}>{field.label}</Typography>}
+          />
+        ))}
+      </FormGroup>
+      <Button
+        variant="contained"
+        onClick={onSave}
+        disabled={draftIdSet.size === 0 || !draftDirty}
+        sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
+      >
+        Save
+      </Button>
+    </Paper>
   )
 })
 
@@ -220,19 +261,26 @@ const ValidationErrors = memo(function ValidationErrors({ errors }: { errors: st
  * Display-only window over the full validated `rows` array. Pagination never
  * mutates or replaces the underlying dataset (or the original paste text).
  */
+type ValidatedPreviewState = {
+  rowCount: number
+  previewRows: InputRow[]
+}
+
 const ValidatedPreview = memo(function ValidatedPreview({
-  rows,
+  validation,
   fields,
 }: {
-  rows: InputRow[]
+  validation: ValidatedPreviewState
   fields: InputFieldDef[]
 }) {
+  const { rowCount, previewRows } = validation
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(PREVIEW_ROWS_PER_PAGE)
 
-  const { start, end } = getPageItemRange(page, pageSize, rows.length)
-  // Slice is for rendering only — `rows` remains the complete validated set.
-  const visibleRows = rows.slice(start, end)
+  const previewCap = previewRows.length
+  const { start, end } = getPageItemRange(page, pageSize, previewCap)
+  const visibleRows = previewRows.slice(start, end)
+  const previewTruncated = rowCount > previewCap
 
   return (
     <Box>
@@ -240,7 +288,14 @@ const ValidatedPreview = memo(function ValidatedPreview({
         severity="success"
         sx={{ borderRadius: 0.5, mb: 1.5, '& .MuiAlert-message': { fontSize: '12px' } }}
       >
-        {rows.length} rows validated successfully. Start QC is available.
+        {rowCount.toLocaleString()} rows validated successfully. Start QC is available.
+        {previewTruncated && (
+          <>
+            {' '}
+            Preview shows the first {Math.min(previewCap, QC_VALIDATE_PREVIEW_ROWS).toLocaleString()}{' '}
+            rows; the full batch is kept in the QC session.
+          </>
+        )}
       </Alert>
       <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 1 }}>Preview</Typography>
       <Paper sx={{ borderRadius: 0.5, border: '1px solid', borderColor: 'divider', overflow: 'auto' }}>
@@ -270,7 +325,7 @@ const ValidatedPreview = memo(function ValidatedPreview({
           </TableBody>
         </Table>
         <Pagination
-          totalItems={rows.length}
+          totalItems={previewCap}
           page={page}
           pageSize={pageSize}
           onPageChange={setPage}
@@ -287,7 +342,7 @@ const ValidatedPreview = memo(function ValidatedPreview({
 })
 
 type UploadPageProps = {
-  onStartQc?: () => void
+  onStartQc?: (payload: StartQcPayload) => void | Promise<void>
 }
 
 export function UploadPage({ onStartQc }: UploadPageProps) {
@@ -314,30 +369,52 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   /** File contents kept off the hot paste path; updated only when a file is chosen. */
   const fileTextRef = useRef('')
   const [fileName, setFileName] = useState<string | null>(null)
+  const [fileSize, setFileSize] = useState<number | null>(null)
   const [errors, setErrors] = useState<string[]>([])
-  /** Full validated row set — preview pagination does not shrink this. */
-  const [validRows, setValidRows] = useState<InputRow[] | null>(null)
+  /** Preview slice only — full rows live in the QC batch session (main / in-process store). */
+  const [validatedPreview, setValidatedPreview] = useState<ValidatedPreviewState | null>(null)
+  const [validationSessionId, setValidationSessionId] = useState<string | null>(null)
   const [previewEpoch, setPreviewEpoch] = useState(0)
   const [isValidating, setIsValidating] = useState(false)
-  const [isPending, startTransition] = useTransition()
+  const [isStartingQc, setIsStartingQc] = useState(false)
   const validateGenRef = useRef(0)
   const { showToast } = useToast()
+
+  const draftIdSet = useMemo(() => new Set(draftIds), [draftIds])
 
   const draftDirty = useMemo(
     () => draftIds.join('\0') !== savedIds.join('\0'),
     [draftIds, savedIds],
   )
 
+  const hasActiveValidation = validatedPreview !== null || validationSessionId !== null
+  const hasActiveValidationRef = useRef(hasActiveValidation)
+  hasActiveValidationRef.current = hasActiveValidation
+
   const clearValidationIfNeeded = useCallback(() => {
-    setValidRows((prev) => (prev !== null ? null : prev))
+    setValidatedPreview((prev) => (prev !== null ? null : prev))
+    setValidationSessionId((prev) => (prev !== null ? null : prev))
     setErrors((prev) => (prev.length > 0 ? [] : prev))
   }, [])
 
-  /** Keep the full paste string in a ref without putting it in React render state. */
+  const clearValidationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (clearValidationTimerRef.current) clearTimeout(clearValidationTimerRef.current)
+    }
+  }, [])
+
+  /** Keep paste in a ref; debounce clearing validation so large pastes do not flood React. */
   const syncPasteTextFromInput = useCallback(() => {
     const el = pasteInputRef.current
     if (el) pasteTextRef.current = el.value
-    clearValidationIfNeeded()
+    if (!hasActiveValidationRef.current) return
+    if (clearValidationTimerRef.current) clearTimeout(clearValidationTimerRef.current)
+    clearValidationTimerRef.current = setTimeout(() => {
+      clearValidationTimerRef.current = null
+      clearValidationIfNeeded()
+    }, INPUT_FIELDS_DEBOUNCE_MS)
   }, [clearValidationIfNeeded])
 
   const clearFileInput = useCallback(() => {
@@ -352,9 +429,11 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
       pasteTextRef.current = sample
       setPasteDefault(sample)
       setPasteResetKey((k) => k + 1)
-      setValidRows(null)
+      setValidatedPreview(null)
+      setValidationSessionId(null)
       setErrors([])
       setFileName(null)
+      setFileSize(null)
       fileTextRef.current = ''
       clearFileInput()
     },
@@ -369,7 +448,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   }, [])
 
   const handleReset = () => {
-    if (isValidating || isPending) return
+    if (isValidating || isStartingQc) return
     validateGenRef.current += 1
     setIsValidating(false)
     setDraftIds([])
@@ -378,10 +457,12 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     pasteTextRef.current = ''
     setPasteDefault('')
     setPasteResetKey((k) => k + 1)
-    setValidRows(null)
+    setValidatedPreview(null)
+    setValidationSessionId(null)
     setErrors([])
     setPreviewEpoch(0)
     setFileName(null)
+    setFileSize(null)
     fileTextRef.current = ''
     clearFileInput()
     showToast('Upload section reset', 'info')
@@ -401,84 +482,125 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     showToast('Input fields saved', 'success')
   }
 
-  const runHeavyValidation = useCallback(
-    (raw: string, fields: InputFieldDef[], gen: number) => {
-      const { rows, errors: parseErrors } = parseDelimitedText(raw, fields)
-      const validationErrors = [...parseErrors, ...validateRows(rows, fields)]
-
-      // Drop stale results if the user clicked Validate again or edited meanwhile.
-      if (gen !== validateGenRef.current) return
-
-      startTransition(() => {
-        setErrors(validationErrors)
-        if (validationErrors.length === 0) {
-          // Store every parsed row; preview only windows this array for display.
-          setValidRows(rows)
-          setPreviewEpoch((n) => n + 1)
-          showToast(`${rows.length} rows validated successfully`, 'success')
-        } else {
-          setValidRows(null)
-        }
-        setIsValidating(false)
-      })
-    },
-    [startTransition, showToast],
-  )
-
-  const handleValidate = () => {
+  const handleValidate = async () => {
     if (savedFields.length === 0) {
       setErrors(['Save at least one input field before validating'])
-      setValidRows(null)
+      setValidatedPreview(null)
+      setValidationSessionId(null)
       return
     }
 
-    // Prefer live textarea value when mounted; fall back to preserved ref (e.g. file mode).
     if (pasteInputRef.current) {
       pasteTextRef.current = pasteInputRef.current.value
     }
-    const raw = mode === 'paste' ? pasteTextRef.current : fileTextRef.current
+    let raw = mode === 'paste' ? pasteTextRef.current : fileTextRef.current
 
     if (mode === 'file' && !fileName) {
-      setErrors(['Choose a .csv or .xlsx file first'])
-      setValidRows(null)
+      setErrors(['Choose a .csv or .txt file first'])
+      setValidatedPreview(null)
+      setValidationSessionId(null)
       return
     }
-    if (mode === 'file' && fileName?.endsWith('.xlsx') && !fileTextRef.current) {
-      setErrors([
-        'Excel (.xlsx) binary preview is not parsed in this template. Paste tab-separated rows from Excel, or upload a .csv file with the selected columns.',
-      ])
-      setValidRows(null)
-      return
-    }
-    if (!raw.trim()) {
-      setErrors(['Paste or upload product data before validating'])
-      setValidRows(null)
-      return
+
+    if (mode === 'file') {
+      const file = fileInputRef.current?.files?.[0]
+      if (file && !raw.trim()) {
+        try {
+          raw = await file.text()
+          fileTextRef.current = raw
+        } catch {
+          setErrors(['Could not read the selected file. Try another CSV or paste the data.'])
+          return
+        }
+      }
     }
 
     const gen = ++validateGenRef.current
     setIsValidating(true)
     setErrors([])
-    setValidRows(null)
+    setValidatedPreview(null)
+    setValidationSessionId(null)
 
-    // Yield so the Validate click paints before CPU-heavy parse/validate work.
-    // Does not modify pasteTextRef / the textarea.
-    window.setTimeout(() => {
+    try {
+      const response = await validateUpload({
+        mode,
+        raw,
+        fieldIds: savedIds,
+        file:
+          mode === 'file' && fileName && fileSize != null
+            ? { name: fileName, size: fileSize }
+            : undefined,
+      })
+
       if (gen !== validateGenRef.current) return
-      runHeavyValidation(raw, savedFields, gen)
-    }, 0)
+
+      if (!response.ok) {
+        setErrors(response.errors)
+        setValidatedPreview(null)
+        setValidationSessionId(null)
+        showToast('Validation failed — fix the issues below', 'error')
+        return
+      }
+
+      const nextPreview: ValidatedPreviewState = {
+        rowCount: response.rowCount,
+        previewRows: response.previewRows,
+      }
+      startTransition(() => {
+        setValidatedPreview(nextPreview)
+        setValidationSessionId(response.sessionId)
+        setPreviewEpoch((n) => n + 1)
+      })
+      showToast(`${response.rowCount.toLocaleString()} rows validated successfully`, 'success')
+    } catch {
+      if (gen !== validateGenRef.current) return
+      setErrors(['Validation could not reach the QC engine. Try again.'])
+      setValidatedPreview(null)
+      setValidationSessionId(null)
+      showToast('Validation failed unexpectedly', 'error')
+    } finally {
+      if (gen === validateGenRef.current) {
+        setIsValidating(false)
+      }
+    }
   }
 
-  const handleStartQc = () => {
-    if (!validRows || validRows.length === 0) return
-    onStartQc?.()
+  const handleStartQc = async () => {
+    if (!validatedPreview || validatedPreview.rowCount === 0 || !validationSessionId) return
+    setIsStartingQc(true)
+    try {
+      const started = await startQcBatch({ sessionId: validationSessionId })
+      if (!started.ok) {
+        showToast(started.error, 'error')
+        setValidationSessionId(null)
+        setValidatedPreview(null)
+        return
+      }
+      await onStartQc?.({ sessionId: validationSessionId })
+    } catch {
+      showToast('Could not start QC. Validate again and retry.', 'error')
+    } finally {
+      setIsStartingQc(false)
+    }
   }
 
   const onFileChange = (file: File | null) => {
     if (!file) return
+    if (file.size > QC_UPLOAD_MAX_BYTES) {
+      setFileName(file.name)
+      setFileSize(file.size)
+      fileTextRef.current = ''
+      clearValidationIfNeeded()
+      setErrors([
+        `File exceeds ${Math.round(QC_UPLOAD_MAX_BYTES / (1024 * 1024))} MB limit (${file.name})`,
+      ])
+      return
+    }
     setFileName(file.name)
+    setFileSize(file.size)
     clearValidationIfNeeded()
-    if (file.name.endsWith('.csv') || file.name.endsWith('.txt')) {
+    const lower = file.name.toLowerCase()
+    if (lower.endsWith('.csv') || lower.endsWith('.txt') || lower.endsWith('.tsv')) {
       file.text().then((text) => {
         fileTextRef.current = text
       })
@@ -496,7 +618,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     clearValidationIfNeeded()
   }
 
-  const busy = isValidating || isPending
+  const busy = isValidating || isStartingQc
 
   return (
     <PageFrame
@@ -513,44 +635,26 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
           </Button>
           <Button
             variant="contained"
-            disabled={!validRows || validRows.length === 0 || busy}
-            onClick={handleStartQc}
+            disabled={
+              !validatedPreview ||
+              !validationSessionId ||
+              validatedPreview.rowCount === 0 ||
+              busy
+            }
+            onClick={() => void handleStartQc()}
             sx={{ ...uploadToolbarBtnSx, boxShadow: 'none' }}
           >
-            Start QC
+            {isStartingQc ? 'Starting…' : 'Start QC'}
           </Button>
         </Box>
       }
     >
-      <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-        <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 0.5 }}>Input fields</Typography>
-        <Typography sx={{ fontSize: '12px', color: 'text.secondary', mb: 1.5 }}>
-          Check the columns required for this vendor QC tool, then click Save.
-        </Typography>
-        <FormGroup row sx={{ gap: 0.5, mb: 1.5 }}>
-          {AVAILABLE_INPUT_FIELDS.map((field) => (
-            <FormControlLabel
-              key={field.id}
-              control={
-                <Checkbox
-                  size="small"
-                  checked={draftIds.includes(field.id)}
-                  onChange={() => toggleDraft(field.id)}
-                />
-              }
-              label={<Typography sx={{ fontSize: '12px' }}>{field.label}</Typography>}
-            />
-          ))}
-        </FormGroup>
-        <Button
-          variant="contained"
-          onClick={handleSaveFields}
-          disabled={draftIds.length === 0 || !draftDirty}
-          sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
-        >
-          Save
-        </Button>
-      </Paper>
+      <InputFieldsPanel
+        draftIdSet={draftIdSet}
+        draftDirty={draftDirty}
+        onToggle={toggleDraft}
+        onSave={handleSaveFields}
+      />
 
       <RadioGroup row value={mode} onChange={handleModeChange}>
         <FormControlLabel
@@ -645,8 +749,8 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
 
       {errors.length > 0 && <ValidationErrors errors={errors} />}
 
-      {validRows && (
-        <ValidatedPreview key={previewEpoch} rows={validRows} fields={savedFields} />
+      {validatedPreview && (
+        <ValidatedPreview key={previewEpoch} validation={validatedPreview} fields={savedFields} />
       )}
     </PageFrame>
   )

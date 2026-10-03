@@ -1,13 +1,9 @@
 import { memo } from 'react'
-import { Box, Tooltip, Typography } from '@mui/material'
+import { Chip, Tooltip } from '@mui/material'
 import { alpha } from '@mui/material/styles'
 import { formatQcToolCodename, QC_TOOL_CODENAME_LENGTH } from '../../config/qcTool'
-import { useQcToolCodename } from '../../context/QcToolConfigContext'
-import { useAppTheme } from '../../theme'
+import { useQcToolCodename, useQcToolVendorDisplayName } from '../../context/QcToolConfigContext'
 import { fontFamilyMono } from '../../theme/typography'
-
-/** Fixed pixel width for 4 monospace characters — layout does not shift when codename changes. */
-const CODENAME_BOX_WIDTH_PX = 52
 
 export type QcToolCodenameProps = {
   /** Override context codename (e.g. Storybook); must be configurable to four characters. */
@@ -17,52 +13,57 @@ export type QcToolCodenameProps = {
 
 export const QcToolCodename = memo(function QcToolCodename({
   codename: codenameProp,
-  tooltip = 'QC tool codename',
+  tooltip,
 }: QcToolCodenameProps) {
   const contextCodename = useQcToolCodename()
-  const { mode } = useAppTheme()
-  const isDark = mode === 'dark'
+  const vendorDisplayName = useQcToolVendorDisplayName()
   const display = codenameProp != null ? formatQcToolCodename(codenameProp) : contextCodename
+  const shortLabel = display.slice(0, QC_TOOL_CODENAME_LENGTH)
+  const tip =
+    tooltip ??
+    (vendorDisplayName
+      ? `Vendor short name · ${shortLabel.trim() || '—'} (${vendorDisplayName})`
+      : `Vendor short name · ${shortLabel.trim() || '—'}`)
 
   return (
-    <Tooltip title={tooltip}>
-      <Box
+    <Tooltip title={tip} placement="bottom-end">
+      <Chip
         component="span"
-        aria-label={`${tooltip}: ${display.trim() || '—'}`}
-        sx={(theme) => ({
-          width: CODENAME_BOX_WIDTH_PX,
-          minWidth: CODENAME_BOX_WIDTH_PX,
-          maxWidth: CODENAME_BOX_WIDTH_PX,
-          height: 28,
-          flexShrink: 0,
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: 0.5,
-          border: '1px solid',
-          borderColor: alpha(theme.palette.primary.main, isDark ? 0.42 : 0.32),
-          bgcolor: alpha(theme.palette.primary.main, isDark ? 0.18 : 0.1),
-          boxSizing: 'border-box',
-        })}
-      >
-        <Typography
-          component="span"
-          sx={(theme) => ({
-            width: '100%',
-            textAlign: 'center',
+        label={shortLabel}
+        size="small"
+        aria-label={tip}
+        sx={(theme) => {
+          const isDark = theme.palette.mode === 'dark'
+          const primary = theme.palette.primary.main
+          return {
+            height: 28,
+            minWidth: 58,
+            flexShrink: 0,
+            borderRadius: 0.5,
             fontFamily: fontFamilyMono,
-            fontSize: '11px',
+            fontSize: '12px',
             fontWeight: 700,
-            letterSpacing: '0.1em',
-            lineHeight: 1,
+            letterSpacing: '0.11em',
             color: isDark ? theme.palette.primary.light : theme.palette.primary.dark,
-            userSelect: 'none',
-            whiteSpace: 'pre',
-          })}
-        >
-          {display.slice(0, QC_TOOL_CODENAME_LENGTH)}
-        </Typography>
-      </Box>
+            bgcolor: alpha(primary, isDark ? 0.14 : 0.09),
+            border: '1px solid',
+            borderColor: isDark
+              ? alpha(primary, 0.28)
+              : alpha(primary, 0.22),
+            transition: theme.transitions.create(['background-color', 'border-color'], {
+              duration: theme.transitions.duration.shorter,
+            }),
+            '& .MuiChip-label': {
+              px: 1.15,
+              lineHeight: 1,
+            },
+            '&:hover': {
+              bgcolor: alpha(primary, isDark ? 0.2 : 0.12),
+              borderColor: alpha(primary, isDark ? 0.4 : 0.32),
+            },
+          }
+        }}
+      />
     </Tooltip>
   )
 })

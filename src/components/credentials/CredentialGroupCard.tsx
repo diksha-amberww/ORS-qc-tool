@@ -5,12 +5,17 @@ import {
   Button,
   Chip,
   CircularProgress,
+  IconButton,
+  InputAdornment,
   TextField,
   Typography,
 } from '@mui/material'
+import Visibility from '@mui/icons-material/Visibility'
+import VisibilityOff from '@mui/icons-material/VisibilityOff'
 import { ConfirmDialog } from '../confirm'
 import {
   groupHasAnyConfigured,
+  groupHasRequiredValues,
   isFieldSecret,
   isGroupFullyConfigured,
 } from '../../config/credentialManifest'
@@ -27,6 +32,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   external_api: 'API',
   ai: 'AI',
   email: 'Email',
+  integration: 'Integration',
   other: 'Other',
 }
 
@@ -59,7 +65,9 @@ export function CredentialGroupCard({
   const [clearing, setClearing] = useState(false)
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const [editingSecrets, setEditingSecrets] = useState<Record<string, boolean>>({})
+  const [visibleValues, setVisibleValues] = useState<Record<string, boolean>>({})
   const [testLog, setTestLog] = useState<string[]>([])
+  const minimalUi = group.category === 'amazon'
   const [testMessage, setTestMessage] = useState<string | null>(null)
   const [testOk, setTestOk] = useState<boolean | null>(null)
 
@@ -89,12 +97,22 @@ export function CredentialGroupCard({
     [group, draft],
   )
 
+  const hasRequiredForSave = useMemo(
+    () => groupHasRequiredValues(group, draft, fieldStatus, editingSecrets),
+    [group, draft, fieldStatus, editingSecrets],
+  )
+
   const canSave = useMemo(() => {
-    if (hasDraftValues) return true
-    return Object.values(editingSecrets).some(Boolean)
-  }, [hasDraftValues, editingSecrets])
+    const hasChanges = hasDraftValues || Object.values(editingSecrets).some(Boolean)
+    if (!hasChanges) return false
+    return hasRequiredForSave
+  }, [hasDraftValues, editingSecrets, hasRequiredForSave])
 
   const handleSave = async () => {
+    if (!hasRequiredForSave) {
+      onToast('Fill all required fields before saving.', 'error')
+      return
+    }
     setSaving(true)
     try {
       const result = await saveCredentials(group.id, draft)
@@ -105,6 +123,7 @@ export function CredentialGroupCard({
       }
       onDraftClearSecrets()
       setEditingSecrets({})
+      setVisibleValues({})
       onToast(`${group.name} saved.`, 'success')
       onLog(`Credentials saved`, group.name)
       onRefresh()
@@ -145,6 +164,7 @@ export function CredentialGroupCard({
       }
       onDraftClearSecrets()
       setEditingSecrets({})
+      setVisibleValues({})
       setTestLog([])
       setTestMessage(null)
       setTestOk(null)
@@ -210,9 +230,11 @@ export function CredentialGroupCard({
               />
             </Box>
           )}
-          <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: embeddedInSection ? 0 : 0.25 }}>
-            {group.description}
-          </Typography>
+          {!minimalUi && group.description && (
+            <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: embeddedInSection ? 0 : 0.25 }}>
+              {group.description}
+            </Typography>
+          )}
         </Box>
         <Chip
           size="small"
@@ -229,6 +251,18 @@ export function CredentialGroupCard({
           const configured = fieldStatus[field.storageKey]?.configured
           const display = fieldValue(field)
           const masked = secret && display === MASK
+          const key = field.storageKey
+          const showValue = Boolean(visibleValues[key])
+          const inputType = secret && !showValue ? 'password' : field.kind === 'email' ? 'email' : 'text'
+
+          const helperText =
+            minimalUi
+              ? undefined
+              : secret && configured && !editingSecrets[key]
+                ? 'Stored securely'
+                : field.required === false
+                  ? 'Optional'
+                  : undefined
 
           return (
             <TextField
@@ -236,23 +270,43 @@ export function CredentialGroupCard({
               fullWidth
               size="small"
               label={field.label}
-              type={secret ? 'password' : field.kind === 'email' ? 'email' : 'text'}
+              required={field.required !== false}
+              type={inputType}
               autoComplete="off"
-              placeholder={field.placeholder}
+              placeholder={minimalUi ? undefined : field.placeholder}
               value={display}
               onFocus={() => onFieldFocus(field)}
               onChange={(e) => onFieldChange(field, e.target.value)}
               sx={fieldSx}
-              helperText={
-                secret && configured && !editingSecrets[field.storageKey]
-                  ? 'Stored securely'
-                  : field.required === false
-                    ? 'Optional'
-                    : undefined
-              }
+              helperText={helperText}
               slotProps={{
-                ...(masked ? { input: { readOnly: true } } : {}),
-                formHelperText: { sx: { fontSize: '10px', m: 0, mt: 0.35 } },
+                input: secret
+                  ? {
+                      readOnly: masked,
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton
+                            size="small"
+                            edge="end"
+                            aria-label={showValue ? 'Hide value' : 'Show value'}
+                            onClick={() =>
+                              setVisibleValues((prev) => ({ ...prev, [key]: !prev[key] }))
+                            }
+                            onMouseDown={(e) => e.preventDefault()}
+                          >
+                            {showValue ? (
+                              <VisibilityOff sx={{ fontSize: 18 }} />
+                            ) : (
+                              <Visibility sx={{ fontSize: 18 }} />
+                            )}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    }
+                  : masked
+                    ? { readOnly: true }
+                    : undefined,
+                formHelperText: helperText ? { sx: { fontSize: '10px', m: 0, mt: 0.35 } } : undefined,
               }}
             />
           )

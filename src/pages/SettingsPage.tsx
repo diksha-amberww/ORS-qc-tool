@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type SyntheticEvent,
 } from 'react'
 import {
   Alert,
@@ -24,7 +25,20 @@ import { useToast } from '../components/toast'
 import { useSettings } from '../context/SettingsContext'
 import { useAppTheme } from '../theme'
 import { fontFamilyMono } from '../theme/typography'
-import { QC_THRESHOLD_KEYS, SCRAPING_BEHAVIOR_KEYS, type AppSettings } from '../types/settings'
+import {
+  QC_SIMILARITY_THRESHOLD_MAX,
+  QC_SIMILARITY_THRESHOLD_MIN,
+  ERROR_ENGINE_BACKOFF_MAX_MS,
+  ERROR_ENGINE_BACKOFF_MIN_MS,
+  ERROR_ENGINE_KEYS,
+  ERROR_ENGINE_RETRY_MAX,
+  ERROR_ENGINE_RETRY_MIN,
+  QC_THRESHOLD_KEYS,
+  SCRAPING_BEHAVIOR_KEYS,
+  type AppSettings,
+} from '../types/settings'
+import { clampSimilarityThresholdPercent } from '../utils/settingsStorage'
+import { useBitrix24Settings } from '../context/Bitrix24SettingsContext'
 
 const settingsToolbarBtnSx = {
   height: 32,
@@ -105,18 +119,19 @@ const thresholdSliderSx = {
 }
 
 const THRESHOLD_LABELS: Record<(typeof QC_THRESHOLD_KEYS)[number], string> = {
-  priceVariancePercent: 'Price Variance',
   titleSimilarityPercent: 'Title Similarity',
   imageSimilarityPercent: 'Image Similarity',
 }
 
 const THRESHOLD_HINTS: Record<(typeof QC_THRESHOLD_KEYS)[number], string> = {
-  priceVariancePercent: 'Maximum allowed price difference between vendor and listing.',
-  titleSimilarityPercent: 'Minimum title match score required to pass QC.',
-  imageSimilarityPercent: 'Minimum image match score required to pass QC.',
+  titleSimilarityPercent:
+    'Minimum title match score required to pass QC (applied in live batch QC and Sandbox).',
+  imageSimilarityPercent:
+    'Minimum image match score required to pass QC (applied in live batch QC and Sandbox).',
 }
 
 const BEHAVIOR_LABELS: Record<(typeof SCRAPING_BEHAVIOR_KEYS)[number], string> = {
+  vendorLoginRequired: 'Vendor Login Required',
   reuseVendorSession: 'Reuse Vendor Session',
   headlessScraping: 'Headless Scraping',
 }
@@ -139,6 +154,8 @@ function saveExportFormat(format: ExportFormat): void {
 }
 
 const BEHAVIOR_HINTS: Record<(typeof SCRAPING_BEHAVIOR_KEYS)[number], string> = {
+  vendorLoginRequired:
+    'When on, the QC engine logs in before scraping (SWDT-style). When off, scraping runs without login (GLID-style).',
   reuseVendorSession:
     'Reuse an existing authenticated vendor session when available instead of logging in again for every run.',
   headlessScraping:
@@ -163,11 +180,6 @@ function SettingsSection({
   )
 }
 
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.min(100, Math.max(0, Math.round(value)))
-}
-
 const QcThresholdSlider = memo(function QcThresholdSlider({
   label,
   hint,
@@ -189,15 +201,18 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
     }
   }, [value])
 
-  const handleSliderChange = useCallback((_: Event, next: number | number[]) => {
-    draggingRef.current = true
-    setDragValue(clampPercent(next as number))
-  }, [])
+  const handleSliderChange = useCallback(
+    (_: Event | SyntheticEvent, next: number | number[]) => {
+      draggingRef.current = true
+      setDragValue(clampSimilarityThresholdPercent(next as number, value))
+    },
+    [value],
+  )
 
   const handleSliderChangeCommitted = useCallback(
-    (_: Event, next: number | number[]) => {
+    (_: Event | SyntheticEvent, next: number | number[]) => {
       draggingRef.current = false
-      const nextValue = clampPercent(next as number)
+      const nextValue = clampSimilarityThresholdPercent(next as number, value)
       setDragValue(null)
       if (nextValue !== value) {
         onChange(nextValue)
@@ -247,8 +262,8 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
       </Box>
       <Slider
         value={displayValue}
-        min={0}
-        max={100}
+        min={QC_SIMILARITY_THRESHOLD_MIN}
+        max={QC_SIMILARITY_THRESHOLD_MAX}
         step={1}
         disableSwap
         aria-label={label}
@@ -267,16 +282,31 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
 function settingsEqual(a: AppSettings, b: AppSettings): boolean {
   return (
     QC_THRESHOLD_KEYS.every((key) => a[key] === b[key]) &&
-    SCRAPING_BEHAVIOR_KEYS.every((key) => a[key] === b[key])
+    SCRAPING_BEHAVIOR_KEYS.every((key) => a[key] === b[key]) &&
+    ERROR_ENGINE_KEYS.every((key) => a[key] === b[key])
   )
 }
 
 function buildSettingsPatch(draft: AppSettings, saved: AppSettings): Partial<AppSettings> {
   const patch: Partial<AppSettings> = {}
-  for (const key of [...QC_THRESHOLD_KEYS, ...SCRAPING_BEHAVIOR_KEYS]) {
+  for (const key of QC_THRESHOLD_KEYS) {
     if (draft[key] !== saved[key]) {
       patch[key] = draft[key]
     }
+  }
+  for (const key of SCRAPING_BEHAVIOR_KEYS) {
+    if (draft[key] !== saved[key]) {
+      patch[key] = draft[key]
+    }
+  }
+  if (draft.errorEngineEnabled !== saved.errorEngineEnabled) {
+    patch.errorEngineEnabled = draft.errorEngineEnabled
+  }
+  if (draft.errorEngineMaxRetries !== saved.errorEngineMaxRetries) {
+    patch.errorEngineMaxRetries = draft.errorEngineMaxRetries
+  }
+  if (draft.errorEngineBackoffBaseMs !== saved.errorEngineBackoffBaseMs) {
+    patch.errorEngineBackoffBaseMs = draft.errorEngineBackoffBaseMs
   }
   return patch
 }
@@ -284,6 +314,7 @@ function buildSettingsPatch(draft: AppSettings, saved: AppSettings): Partial<App
 export function SettingsPage() {
   const { mode, setMode } = useAppTheme()
   const { settings, updateSettings, resetSettings } = useSettings()
+  const { bitrix24, updateBitrix24 } = useBitrix24Settings()
   const { showToast } = useToast()
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false)
   const [draftSettings, setDraftSettings] = useState<AppSettings>(() => ({ ...settings }))
@@ -365,7 +396,7 @@ export function SettingsPage() {
           key,
           (value: number) => {
             setDraftSettings((prev) => {
-              const next = clampPercent(value)
+              const next = clampSimilarityThresholdPercent(value, prev[key])
               if (prev[key] === next) return prev
               return { ...prev, [key]: next }
             })
@@ -377,6 +408,24 @@ export function SettingsPage() {
 
   const handleBehaviorChange = useCallback((key: (typeof SCRAPING_BEHAVIOR_KEYS)[number], checked: boolean) => {
     setDraftSettings((prev) => ({ ...prev, [key]: checked }))
+  }, [])
+
+  const handleErrorEngineToggle = useCallback((checked: boolean) => {
+    setDraftSettings((prev) => ({ ...prev, errorEngineEnabled: checked }))
+  }, [])
+
+  const handleErrorEngineRetries = useCallback((raw: string) => {
+    const n = Number.parseInt(raw, 10)
+    if (!Number.isFinite(n)) return
+    const clamped = Math.min(ERROR_ENGINE_RETRY_MAX, Math.max(ERROR_ENGINE_RETRY_MIN, n))
+    setDraftSettings((prev) => ({ ...prev, errorEngineMaxRetries: clamped }))
+  }, [])
+
+  const handleErrorEngineBackoff = useCallback((raw: string) => {
+    const n = Number.parseInt(raw, 10)
+    if (!Number.isFinite(n)) return
+    const clamped = Math.min(ERROR_ENGINE_BACKOFF_MAX_MS, Math.max(ERROR_ENGINE_BACKOFF_MIN_MS, n))
+    setDraftSettings((prev) => ({ ...prev, errorEngineBackoffBaseMs: clamped }))
   }, [])
 
   return (
@@ -453,30 +502,6 @@ export function SettingsPage() {
           </Box>
         </SettingsSection>
 
-        <SettingsSection
-          title="QC THRESHOLDS"
-          description="Shared by live QC and Sandbox comparisons. Adjust sliders, then Save (0–100%)."
-        >
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: '1fr',
-              gap: 2,
-              width: '100%',
-            }}
-          >
-            {thresholdFields.map((field) => (
-              <QcThresholdSlider
-                key={field.key}
-                label={field.label}
-                hint={field.hint}
-                value={field.value}
-                onChange={thresholdChangeHandlers[field.key]}
-              />
-            ))}
-          </Box>
-        </SettingsSection>
-
         <SettingsSection title="SCRAPING / PROCESSING BEHAVIOR">
           <Box
             sx={{
@@ -514,6 +539,114 @@ export function SettingsPage() {
                 </Box>
               </Box>
             ))}
+          </Box>
+        </SettingsSection>
+
+        <SettingsSection
+          title="QC THRESHOLDS"
+          description={`Shared by live QC and Sandbox comparisons. Adjust sliders, then Save (${QC_SIMILARITY_THRESHOLD_MIN}–${QC_SIMILARITY_THRESHOLD_MAX}%).`}
+        >
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: '1fr',
+              gap: 2,
+              width: '100%',
+            }}
+          >
+            {thresholdFields.map((field) => (
+              <QcThresholdSlider
+                key={field.key}
+                label={field.label}
+                hint={field.hint}
+                value={field.value}
+                onChange={thresholdChangeHandlers[field.key]}
+              />
+            ))}
+          </Box>
+        </SettingsSection>
+
+        <SettingsSection
+          title="BITRIX24"
+          description="Global switch for outbound Bitrix24 notifications. Configure webhooks, triggers, and templates on the Bitrix24 page."
+        >
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
+            <Switch
+              checked={bitrix24.enabled}
+              onChange={(e) => updateBitrix24({ enabled: e.target.checked })}
+              sx={{ mt: 0.1, flexShrink: 0 }}
+            />
+            <Box>
+              <Typography sx={{ fontSize: '12px', fontWeight: 600 }}>Enable Bitrix24 notifications</Typography>
+              <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 0.4, lineHeight: 1.55 }}>
+                When off, QC Engine events are not sent to Bitrix24 regardless of per-trigger settings.
+              </Typography>
+            </Box>
+          </Box>
+        </SettingsSection>
+
+        <SettingsSection
+          title="ERROR ENGINE"
+          description="Automatic scrape failure recovery: pause QC, cancel session, relogin with exponential backoff, then resume the batch."
+        >
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.25 }}>
+              <Switch
+                checked={draftSettings.errorEngineEnabled}
+                onChange={(e) => handleErrorEngineToggle(e.target.checked)}
+                sx={{ mt: 0.1, flexShrink: 0 }}
+              />
+              <Box>
+                <Typography sx={{ fontSize: '12px', fontWeight: 600 }}>Enable Error Engine</Typography>
+                <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 0.4, lineHeight: 1.55 }}>
+                  Vendor-agnostic recovery for network, timeout, and authentication scrape failures.
+                </Typography>
+              </Box>
+            </Box>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' },
+                gap: 1.5,
+              }}
+            >
+              <TextField
+                size="small"
+                fullWidth
+                type="number"
+                label="Relogin attempts"
+                value={draftSettings.errorEngineMaxRetries}
+                onChange={(e) => handleErrorEngineRetries(e.target.value)}
+                slotProps={{
+                  htmlInput: {
+                    min: ERROR_ENGINE_RETRY_MIN,
+                    max: ERROR_ENGINE_RETRY_MAX,
+                    step: 1,
+                  },
+                }}
+                disabled={!draftSettings.errorEngineEnabled}
+                sx={fieldSx}
+                helperText={`${ERROR_ENGINE_RETRY_MIN}–${ERROR_ENGINE_RETRY_MAX} attempts`}
+              />
+              <TextField
+                size="small"
+                fullWidth
+                type="number"
+                label="Backoff base (ms)"
+                value={draftSettings.errorEngineBackoffBaseMs}
+                onChange={(e) => handleErrorEngineBackoff(e.target.value)}
+                slotProps={{
+                  htmlInput: {
+                    min: ERROR_ENGINE_BACKOFF_MIN_MS,
+                    max: ERROR_ENGINE_BACKOFF_MAX_MS,
+                    step: 100,
+                  },
+                }}
+                disabled={!draftSettings.errorEngineEnabled}
+                sx={fieldSx}
+                helperText="Exponential delay between relogin retries"
+              />
+            </Box>
           </Box>
         </SettingsSection>
 
@@ -564,7 +697,8 @@ export function SettingsPage() {
         onConfirm={resetSettings}
       >
         <Alert severity="warning" sx={{ mt: 1.5, borderRadius: 0.5, fontSize: '11px', py: 0.25 }}>
-          Price Variance 15% · Title Similarity 70% · Image Similarity 70% · Reuse Vendor Session ON ·
+          Title Similarity 70% · Image Similarity 70% · Vendor Login Required ON · Error Engine ON (4 retries) ·
+          Reuse Vendor Session ON ·
           Headless Scraping ON
         </Alert>
       </ConfirmDialog>

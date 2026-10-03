@@ -44,7 +44,23 @@ export function allManifestSecretStorageKeys(): string[] {
 }
 
 export function groupRequiredFields(group: CredentialGroupDef): CredentialFieldDef[] {
-  return group.fields.filter((f) => f.required)
+  return group.fields.filter((f) => f.required !== false)
+}
+
+/** True when every required field is saved or present in the current draft. */
+export function groupHasRequiredValues(
+  group: CredentialGroupDef,
+  draft: Record<string, string>,
+  fieldStatus: Record<string, CredentialFieldStatus>,
+  editingSecrets: Record<string, boolean>,
+): boolean {
+  return groupRequiredFields(group).every((field) => {
+    const key = field.storageKey
+    if ((draft[key] ?? '').trim().length > 0) return true
+    if (!fieldStatus[key]?.configured) return false
+    if (isFieldSecret(field) && editingSecrets[key]) return false
+    return true
+  })
 }
 
 export function isGroupFullyConfigured(

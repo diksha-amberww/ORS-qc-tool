@@ -12,6 +12,7 @@ import {
 import { logCredentialEvent } from '../services/credentialLogging'
 import type { CredentialsStatusResponse } from '../types/credentials'
 import { useToast } from '../components/toast'
+import { hasElectronCredentialsBridge, isElectronDesktop } from '../utils/electronBridge'
 
 type GroupDrafts = Record<string, Record<string, string>>
 
@@ -122,12 +123,17 @@ export function CredentialsPage() {
     }
   }
 
-  const storageHint =
-    status?.storage === 'electron-env'
-      ? status.encryptionAvailable
+  const storageHint = (() => {
+    if (status?.storage === 'electron-env') {
+      return status.encryptionAvailable
         ? 'Secrets are encrypted at rest in app-local credentials.env (OS secure storage). Saved values reload automatically when you reopen this page or restart the app.'
         : 'Stored in app-local credentials.env — enable OS secure storage for encryption. Saved values reload automatically.'
-      : 'Browser mode: credentials persist in localStorage on this device. Use the desktop app for encryption and live tests.'
+    }
+    if (isElectronDesktop() && !hasElectronCredentialsBridge()) {
+      return 'Desktop app detected, but the credentials bridge did not load. Restart with npm run dev and check the terminal for preload errors.'
+    }
+    return 'Browser mode: credentials persist in localStorage on this device. Use the desktop app (npm run dev) for encryption and live tests.'
+  })()
 
   return (
     <PageFrame

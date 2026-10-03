@@ -46,10 +46,12 @@ export function parseDelimitedText(
     return { rows: [], errors: ['No input fields selected. Save at least one field first.'] }
   }
 
-  const lines = raw
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
+  const chunks = raw.split(/\r?\n/)
+  const lines: string[] = []
+  for (let i = 0; i < chunks.length; i++) {
+    const trimmed = chunks[i].trim()
+    if (trimmed.length > 0) lines.push(trimmed)
+  }
 
   if (lines.length === 0) {
     return { rows: [], errors: ['No data rows found'] }

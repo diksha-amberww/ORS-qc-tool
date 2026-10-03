@@ -15,6 +15,6 @@ export function logSettingsReset(appendLog: AppendLog) {
     category: 'SETTINGS',
     message: 'Settings reset to defaults',
     detail:
-      'Price Variance 15% · Title Similarity 70% · Image Similarity 70% · Reuse Vendor Session ON · Headless Scraping ON',
+      'Title Similarity 70% · Image Similarity 70% · Vendor Login Required ON · Error Engine ON (4 retries) · Reuse Vendor Session ON · Headless Scraping ON',
   })
 }

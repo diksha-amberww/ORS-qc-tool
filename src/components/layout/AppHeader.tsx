@@ -139,7 +139,18 @@ export const AppHeader: React.FC = () => {
           </IconButton>
         </Tooltip>
 
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.75,
+            flexShrink: 0,
+            pl: 0.75,
+            ml: 0.25,
+            borderLeft: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
           <Tooltip title={`Switch to ${isDark ? 'Light' : 'Dark'} Mode`}>
             <IconButton
               size="small"

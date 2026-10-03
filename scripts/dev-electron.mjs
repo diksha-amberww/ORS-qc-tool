@@ -48,6 +48,7 @@ function startElectron(devUrl) {
   if (electronStarted || shuttingDown) return
   electronStarted = true
   console.log(`Electron loading ${devUrl}`)
+  console.log('Use the Electron window for desktop features (credentials encryption, QC IPC).')
 
   electronProc = spawn(electronBin, ['.'], {
     cwd: root,
@@ -79,7 +80,7 @@ function onViteOutput(chunk, stream) {
 
   if (electronStarted || shuttingDown) return
 
-  const match = stripAnsi(text).match(/Local:\s+(https?:\/\/\S+)/)
+  const match = stripAnsi(text).match(/Local:\s*(https?:\/\/[^\s]+)/i)
   if (match) {
     startElectron(match[1].replace(/\/$/, '') + '/')
   }

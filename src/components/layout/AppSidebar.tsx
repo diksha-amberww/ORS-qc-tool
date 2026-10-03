@@ -17,6 +17,7 @@ import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined'
 import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import StyleOutlinedIcon from '@mui/icons-material/StyleOutlined'
+import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
 import { useAppTheme } from '../../theme'
 
 export type NavItemKey =
@@ -29,6 +30,7 @@ export type NavItemKey =
   | 'credentials'
   | 'settings'
   | 'brandAlias'
+  | 'bitrix24'
 
 interface NavItem {
   id: NavItemKey
@@ -46,6 +48,7 @@ export const navItems: NavItem[] = [
   { id: 'credentials', label: 'CREDENTIALS', icon: <VpnKeyOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'settings', label: 'SETTINGS', icon: <SettingsOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'brandAlias', label: 'BRAND ALIAS', icon: <StyleOutlinedIcon sx={{ fontSize: 16 }} /> },
+  { id: 'bitrix24', label: 'BITRIX24', icon: <HubOutlinedIcon sx={{ fontSize: 16 }} /> },
 ]
 
 interface AppSidebarProps {

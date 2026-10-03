@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Box, Button, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, Paper, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
 import { PageFrame } from '../components/layout/PageFrame'
 import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useBatchDemo } from '../context/BatchDemoContext'
+import { useErrorEngine } from '../context/ErrorEngineContext'
 import { ComparisonDialog } from '../components/compare/ComparisonDialog'
 import { QcControlBar, liveOutputControlBtnSx } from '../components/live/QcControlBar'
 import { QcVerdictChip } from '../components/status'
@@ -29,7 +30,8 @@ function identityValue(result: QcResult, key: string): string {
 }
 
 export function LiveOutputPage() {
-  const { completed, total, status, start, pause, resume, stop, reset } = useBatchDemo()
+  const { completed, total, status, pause, resume, stop, reset } = useBatchDemo()
+  const { phase, statusMessage } = useErrorEngine()
   const [viewResult, setViewResult] = useState<QcResult | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
@@ -61,19 +63,30 @@ export function LiveOutputPage() {
       subtitle="QC results stream in as each product finishes. Comparison fields adapt to the vendor tool."
       actions={
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button variant="outlined" onClick={reset} sx={liveOutputControlBtnSx}>
+          <Button variant="outlined" onClick={() => void reset()} sx={liveOutputControlBtnSx}>
             Reset
           </Button>
           <QcControlBar
             status={status}
-            onStart={start}
-            onPause={pause}
-            onResume={resume}
-            onStop={stop}
+            allowStart={false}
+            onStart={() => {}}
+            onPause={() => void pause()}
+            onResume={() => void resume()}
+            onStop={() => void stop()}
           />
         </Box>
       }
     >
+      {statusMessage && phase !== 'idle' && (
+        <Alert
+          severity={
+            phase === 'recovery_failed' ? 'error' : phase === 'recovered' ? 'success' : 'warning'
+          }
+          sx={{ borderRadius: 0.5, '& .MuiAlert-message': { fontSize: '12px', fontWeight: 600 } }}
+        >
+          {statusMessage}
+        </Alert>
+      )}
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 1.5 }}>
         {[
           ['Passed', counts.pass, 'success.main'],

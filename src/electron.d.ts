@@ -6,6 +6,21 @@ import type {
   CredentialTestResult,
   CredentialDisplayValuesResponse,
 } from './types/credentials'
+import type { ScrapeErrorKind } from './errorEngine/types'
+import type { InputRow } from './utils/inputParse'
+import type { QcExportRequest, QcExportResponse } from './types/qcExport'
+import type {
+  QcBatchControlRequest,
+  QcBatchControlResponse,
+  QcBatchSessionResponse,
+  QcStartBatchRequest,
+  QcStartBatchResponse,
+  QcValidateRequest,
+  QcValidateResponse,
+} from './types/qcUpload'
+import type { QcProcessRowResponse } from './types/listingExtract'
+import type { AppSettings } from './types/settings'
+import type { BrandAliasPair } from './types/brandAlias'
 
 export interface ElectronCredentialsBridge {
   getStatus: () => Promise<CredentialsStatusResponse>
@@ -17,9 +32,83 @@ export interface ElectronCredentialsBridge {
   encryptionAvailable: () => Promise<boolean>
 }
 
+export type QcProcessRowRequest = {
+  row: InputRow
+  rowIndex: number
+  headless: boolean
+  batchLabel?: string
+  vendorId: string
+  settings: Pick<AppSettings, 'titleSimilarityPercent' | 'imageSimilarityPercent'>
+  brandAliases: BrandAliasPair[]
+}
+
+export interface ElectronQcBridge {
+  validateUpload: (request: QcValidateRequest) => Promise<QcValidateResponse>
+  startBatch: (payload: QcStartBatchRequest) => Promise<QcStartBatchResponse>
+  pauseBatch: (payload: QcBatchControlRequest) => Promise<QcBatchControlResponse>
+  resumeBatch: (payload: QcBatchControlRequest) => Promise<QcBatchControlResponse>
+  stopBatch: (payload: QcBatchControlRequest) => Promise<QcBatchControlResponse>
+  getSession: (payload: { sessionId: string }) => Promise<QcBatchSessionResponse>
+  exportBatch: (request: QcExportRequest) => Promise<QcExportResponse>
+  processRow: (payload: QcProcessRowRequest) => Promise<QcProcessRowResponse>
+}
+
+export type ElectronVendorScrapePayload = {
+  row: InputRow
+  rowIndex: number
+  headless: boolean
+  batchLabel?: string
+  vendorLoginRequired: boolean
+}
+
+export type ElectronVendorScrapeResponse =
+  | { ok: true; extract?: unknown }
+  | { ok: false; kind: ScrapeErrorKind; error: string }
+
+export type VendorLoginRequest = {
+  vendorLoginRequired: boolean
+  reuseSession: boolean
+  headless: boolean
+  batchLabel?: string
+}
+
+export interface ElectronVendorSessionBridge {
+  login: (request: VendorLoginRequest) => Promise<{ ok: true; skipped?: boolean } | { ok: false; error: string }>
+}
+
+export interface ElectronErrorEngineBridge {
+  cancelSession: () => Promise<{ ok: true }>
+  relogin: (payload: { attempt: number; vendorLoginRequired?: boolean }) => Promise<
+    { ok: true } | { ok: false; error: string }
+  >
+  executeScrape: (payload: ElectronVendorScrapePayload) => Promise<ElectronVendorScrapeResponse>
+}
+
+export type Bitrix24SendMessagePayload = {
+  message: string
+  dialogId?: string
+}
+
+export type Bitrix24SendMessageResult =
+  | { ok: true; messageId?: unknown }
+  | { ok: false; error: string }
+
+export type Bitrix24TestConnectionResult =
+  | { ok: true; message?: string }
+  | { ok: false; error: string }
+
+export interface ElectronBitrix24Bridge {
+  testConnection: () => Promise<Bitrix24TestConnectionResult>
+  sendMessage: (payload: Bitrix24SendMessagePayload) => Promise<Bitrix24SendMessageResult>
+}
+
 export interface ElectronBridge {
   platform: string
+  qc?: ElectronQcBridge
+  vendorSession?: ElectronVendorSessionBridge
+  errorEngine?: ElectronErrorEngineBridge
   credentials?: ElectronCredentialsBridge
+  bitrix24?: ElectronBitrix24Bridge
 }
 
 declare global {

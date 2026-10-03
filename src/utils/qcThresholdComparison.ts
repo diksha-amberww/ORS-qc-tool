@@ -9,6 +9,9 @@ export type QcComparisonOptions = {
 
 export type QcCompareOutcome = 'MATCH' | 'MISMATCH' | 'REVIEW'
 
+/** Fixed price tolerance in QC comparisons (not exposed in Settings). */
+const DEFAULT_PRICE_VARIANCE_PERCENT = 15
+
 export function normalizeLoose(value: string): string {
   return value
     .toLowerCase()
@@ -85,8 +88,8 @@ export function comparisonOutcomeForKey(
     }
     case 'price': {
       const variance = priceVariancePercent(sourceValue, targetValue)
-      if (variance <= thresholds.priceVariancePercent) return 'MATCH'
-      if (variance <= thresholds.priceVariancePercent + 10) return 'REVIEW'
+      if (variance <= DEFAULT_PRICE_VARIANCE_PERCENT) return 'MATCH'
+      if (variance <= DEFAULT_PRICE_VARIANCE_PERCENT + 10) return 'REVIEW'
       return 'MISMATCH'
     }
     case 'brand': {

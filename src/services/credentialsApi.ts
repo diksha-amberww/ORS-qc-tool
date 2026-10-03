@@ -12,11 +12,12 @@ import type {
   CredentialTestResult,
   CredentialDisplayValuesResponse,
 } from '../types/credentials'
+import { hasElectronCredentialsBridge } from '../utils/electronBridge'
 
 const FALLBACK_STORAGE_KEY = 'grand_qc_credentials_env'
 
 function hasElectronCredentials(): boolean {
-  return typeof window !== 'undefined' && Boolean(window.electronAPI?.credentials)
+  return hasElectronCredentialsBridge()
 }
 
 function parseEnvLines(content: string): Map<string, string> {

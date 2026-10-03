@@ -9,6 +9,8 @@ type QcControlBarProps = {
   onPause: () => void
   onResume: () => void
   onStop: () => void
+  /** When false, Start is hidden from the idle flow (e.g. batches begin on Upload). */
+  allowStart?: boolean
 }
 
 /** Shared with Live Output header actions (Reset, row actions). */
@@ -101,10 +103,18 @@ function statusChipSx(status: QcProcessStatus, isDark: boolean): SxProps<Theme> 
   }
 }
 
-export function QcControlBar({ status, onStart, onPause, onResume, onStop }: QcControlBarProps) {
+export function QcControlBar({
+  status,
+  onStart,
+  onPause,
+  onResume,
+  onStop,
+  allowStart = true,
+}: QcControlBarProps) {
   const theme = useTheme()
   const isDark = theme.palette.mode === 'dark'
   const { canStart, canPause, canResume, canStop } = getQcControlAvailability(status)
+  const canStartEffective = canStart && allowStart
 
   return (
     <Box
@@ -114,10 +124,10 @@ export function QcControlBar({ status, onStart, onPause, onResume, onStop }: QcC
     >
       <Button
         variant="contained"
-        disabled={!canStart}
+        disabled={!canStartEffective}
         onClick={onStart}
         aria-label="Start QC process"
-        title={canStart ? 'Start QC' : 'QC is already in progress'}
+        title={canStartEffective ? 'Start QC' : 'Start QC from Upload after validation'}
         sx={liveOutputControlBtnSx}
       >
         Start

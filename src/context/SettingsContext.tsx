@@ -22,7 +22,6 @@ const SettingsContext = createContext<SettingsContextValue | null>(null)
 
 function formatSettingValue(key: keyof AppSettings, value: AppSettings[keyof AppSettings]): string {
   if (typeof value === 'boolean') return value ? 'ON' : 'OFF'
-  if (key === 'priceVariancePercent') return `${value}%`
   if (key.endsWith('Percent')) return `${value}%`
   return String(value)
 }

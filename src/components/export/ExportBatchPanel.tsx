@@ -1,13 +1,11 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Box, Button, Paper, Typography } from '@mui/material'
+import { Box, Button, CircularProgress, Paper, Typography } from '@mui/material'
 import { useAppTheme } from '../../theme'
 import { useToast } from '../toast'
+import { exportQcBatch } from '../../services/qcExportApi'
 import type { QcResult } from '../../types/qc'
 import {
-  buildExportCsv,
-  buildExportSpreadsheetMl,
   countExportVerdicts,
-  downloadExportFile,
   filterQcResultsForExport,
   type ExportVerdictFilter,
 } from '../../utils/qcExport'
@@ -48,6 +46,8 @@ type ExportBatchPanelProps = {
   title: string
   statusText: string
   rows: QcResult[]
+  batchTotal: number
+  vendorDisplayName?: string
   exportEnabled: boolean
   exportScope: ExportScope
 }
@@ -56,12 +56,15 @@ export function ExportBatchPanel({
   title,
   statusText,
   rows,
+  batchTotal,
+  vendorDisplayName,
   exportEnabled,
   exportScope,
 }: ExportBatchPanelProps) {
   const { mode } = useAppTheme()
   const { showToast } = useToast()
   const [filter, setFilter] = useState<ExportVerdictFilter>('all')
+  const [exporting, setExporting] = useState(false)
   const isDark = mode === 'dark'
 
   const counts = useMemo(() => countExportVerdicts(rows), [rows])
@@ -74,7 +77,7 @@ export function ExportBatchPanel({
   )
 
   const runExport = useCallback(
-    (format: 'csv' | 'xlsx') => {
+    async (format: 'csv' | 'xlsx') => {
       if (!exportEnabled) {
         showToast(
           exportScope === 'full'
@@ -89,31 +92,42 @@ export function ExportBatchPanel({
         return
       }
 
-      const stamp = new Date().toISOString().slice(0, 10)
-      const scopeLabel = exportScope === 'partial' ? 'Partial' : 'Full'
-      const filterLabel = filter === 'all' ? 'all' : filter
-
-      if (format === 'csv') {
-        const csv = buildExportCsv(filteredRows)
-        downloadExportFile(
-          `QC_${scopeLabel}_${stamp}_${filterLabel}_${filteredRows.length}rows.csv`,
-          csv,
+      setExporting(true)
+      try {
+        const result = await exportQcBatch({
+          scope: exportScope,
+          format,
+          filter,
+          results: rows,
+          batchTotal,
+          vendorDisplayName,
+        })
+        if (!result.ok) {
+          const cancelled = result.error.toLowerCase().includes('cancel')
+          showToast(result.error, cancelled ? 'info' : 'error')
+          return
+        }
+        const scopeLabel = exportScope === 'partial' ? 'Partial' : 'Full'
+        const formatLabel = format === 'csv' ? 'CSV' : 'Excel'
+        const destination = result.filePath ?? result.fileName
+        showToast(
+          `${scopeLabel} export · ${result.rowCount} row(s) · ${formatLabel} · ${destination}`,
+          'success',
         )
-      } else {
-        const xml = buildExportSpreadsheetMl(filteredRows)
-        downloadExportFile(
-          `QC_${scopeLabel}_${stamp}_${filterLabel}_${filteredRows.length}rows.xls`,
-          xml,
-          'application/vnd.ms-excel',
-        )
+      } finally {
+        setExporting(false)
       }
-
-      showToast(
-        `${scopeLabel} export · ${filteredRows.length} row(s) · ${format === 'csv' ? 'CSV' : 'Excel'}`,
-        'success',
-      )
     },
-    [exportEnabled, exportScope, filteredRows, filter, showToast],
+    [
+      batchTotal,
+      exportEnabled,
+      exportScope,
+      filteredRows.length,
+      filter,
+      rows,
+      showToast,
+      vendorDisplayName,
+    ],
   )
 
   const activeFilterSx = {
@@ -191,12 +205,13 @@ export function ExportBatchPanel({
         })}
       </Box>
 
-      <Box sx={{ display: 'flex', gap: 1, mt: 'auto', pt: 0.25 }}>
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 'auto', pt: 0.25 }}>
+        {exporting && <CircularProgress size={18} thickness={5} />}
         <Button
           variant="contained"
           color="inherit"
-          disabled={!exportEnabled}
-          onClick={() => runExport('csv')}
+          disabled={!exportEnabled || exporting}
+          onClick={() => void runExport('csv')}
           sx={{
             ...formatBtnBaseSx,
             bgcolor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(24,24,27,0.08)',
@@ -216,8 +231,8 @@ export function ExportBatchPanel({
         <Button
           variant="outlined"
           color="inherit"
-          disabled={!exportEnabled}
-          onClick={() => runExport('xlsx')}
+          disabled={!exportEnabled || exporting}
+          onClick={() => void runExport('xlsx')}
           sx={{
             ...formatBtnBaseSx,
             borderColor: 'divider',

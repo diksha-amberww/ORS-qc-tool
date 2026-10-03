@@ -30,7 +30,7 @@ export function buildCredentialRegistry(manifest) {
       secretKeys: groupSecrets,
       testHandler: group.testHandler,
       testConfig: group.testConfig ?? {},
-      requiredKeys: group.fields.filter((f) => f.required).map((f) => f.storageKey),
+      requiredKeys: group.fields.filter((f) => f.required !== false).map((f) => f.storageKey),
     }
 
     for (const key of fieldKeys) allKeys.add(key)
