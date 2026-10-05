@@ -20,6 +20,11 @@ import { useSettings } from './SettingsContext'
 import { emitQcErrorNotification } from '../services/qc/qcEngineNotifications'
 import type { QcProcessStatus, QcResult } from '../types/qc'
 import type { InputRow } from '../utils/inputParse'
+import {
+  clearExportLockSnapshot,
+  lockExportSnapshot,
+  readExportDraft,
+} from '../utils/customExportDraft'
 
 export type StartQcPayload = {
   sessionId: string
@@ -89,6 +94,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     batchLabelRef.current = null
     sessionReadyRef.current = false
     resetRecoveryUi()
+    clearExportLockSnapshot()
     appendLog({ category: 'SYSTEM', message: 'QC workspace reset' })
   }, [appendLog, resetRecoveryUi])
 
@@ -135,6 +141,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       setStartedAt(Date.now())
       prevStatusRef.current = 'running'
       setStatus('running')
+      lockExportSnapshot(readExportDraft())
 
       await ensureVendorLoginBeforeScrape(
         settings,
@@ -224,6 +231,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       appendLog({ category: 'SYSTEM', message: 'QC process resumed', batchLabel: label })
     } else if ((prev === 'running' || prev === 'paused') && status === 'stopped') {
       appendLog({ category: 'SYSTEM', message: 'QC process stopped', batchLabel: label })
+      clearExportLockSnapshot()
     } else if (status === 'done' && prev === 'running') {
       appendLog({
         category: 'QC',
@@ -239,6 +247,9 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       if (sessionIdRef.current) {
         completeBatchInProcess(sessionIdRef.current)
       }
+      clearExportLockSnapshot()
+    } else if (status === 'done' && prev === 'paused') {
+      clearExportLockSnapshot()
     }
   }, [status, appendLog, total])
 

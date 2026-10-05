@@ -33,4 +33,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     testConnection: () => ipcRenderer.invoke('bitrix24:testConnection'),
     sendMessage: (payload) => ipcRenderer.invoke('bitrix24:sendMessage', payload),
   },
+  export: {
+    generateCustomExcel: (request) => ipcRenderer.invoke('export:generateCustomExcel', request),
+  },
 })

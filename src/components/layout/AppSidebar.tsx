@@ -18,12 +18,14 @@ import VpnKeyOutlinedIcon from '@mui/icons-material/VpnKeyOutlined'
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined'
 import StyleOutlinedIcon from '@mui/icons-material/StyleOutlined'
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined'
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
 import { useAppTheme } from '../../theme'
 
 export type NavItemKey =
   | 'upload'
   | 'live'
   | 'export'
+  | 'exportCustomize'
   | 'logs'
   | 'sandbox'
   | 'costs'
@@ -42,6 +44,7 @@ export const navItems: NavItem[] = [
   { id: 'upload', label: 'UPLOAD', icon: <UploadFileOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'live', label: 'LIVE OUTPUT', icon: <TerminalOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'export', label: 'EXPORT', icon: <FileDownloadOutlinedIcon sx={{ fontSize: 16 }} /> },
+  { id: 'exportCustomize', label: 'EXPORT CUSTOM', icon: <TuneOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'logs', label: 'LOGS', icon: <ReceiptLongOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'sandbox', label: 'SANDBOX', icon: <ScienceOutlinedIcon sx={{ fontSize: 16 }} /> },
   { id: 'costs', label: 'AI COSTS', icon: <PaymentsOutlinedIcon sx={{ fontSize: 16 }} /> },

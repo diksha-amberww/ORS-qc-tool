@@ -8,6 +8,7 @@ import type {
 } from './types/credentials'
 import type { ScrapeErrorKind } from './errorEngine/types'
 import type { InputRow } from './utils/inputParse'
+import type { CustomExcelExportRequest, CustomExcelExportResponse } from './types/customExport'
 import type { QcExportRequest, QcExportResponse } from './types/qcExport'
 import type {
   QcBatchControlRequest,
@@ -102,6 +103,10 @@ export interface ElectronBitrix24Bridge {
   sendMessage: (payload: Bitrix24SendMessagePayload) => Promise<Bitrix24SendMessageResult>
 }
 
+export interface ElectronExportBridge {
+  generateCustomExcel: (request: CustomExcelExportRequest) => Promise<CustomExcelExportResponse>
+}
+
 export interface ElectronBridge {
   platform: string
   qc?: ElectronQcBridge
@@ -109,6 +114,7 @@ export interface ElectronBridge {
   errorEngine?: ElectronErrorEngineBridge
   credentials?: ElectronCredentialsBridge
   bitrix24?: ElectronBitrix24Bridge
+  export?: ElectronExportBridge
 }
 
 declare global {

@@ -14,6 +14,7 @@ import { AppSidebar, type NavItemKey } from './components/layout/AppSidebar'
 import { UploadPage } from './pages/UploadPage'
 import { LiveOutputPage } from './pages/LiveOutputPage'
 import { ExportPage } from './pages/ExportPage'
+import { ExportCustomizationPage } from './pages/ExportCustomizationPage'
 import { LogsPage } from './pages/LogsPage'
 import { SandboxPage } from './pages/SandboxPage'
 import { AiCostsPage } from './pages/AiCostsPage'
@@ -28,6 +29,7 @@ const NAV_KEYS: NavItemKey[] = [
   'upload',
   'live',
   'export',
+  'exportCustomize',
   'logs',
   'sandbox',
   'costs',
@@ -55,6 +57,7 @@ function AppShell() {
       upload: <UploadPage onStartQc={handleStartQc} />,
       live: <LiveOutputPage />,
       export: <ExportPage />,
+      exportCustomize: <ExportCustomizationPage />,
       logs: <LogsPage />,
       sandbox: <SandboxPage />,
       costs: <AiCostsPage />,

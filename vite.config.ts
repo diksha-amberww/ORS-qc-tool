@@ -9,8 +9,8 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 6137,
-    // Prefer 6137; if occupied, Vite picks the next free port (no conflict).
-    strictPort: true,
+    // Prefer 6137; if occupied, Vite uses the next free port (see dev-electron URL parsing).
+    strictPort: false,
     open: false,
   },
 })

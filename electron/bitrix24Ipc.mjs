@@ -1,4 +1,4 @@
-import { ipcMain } from 'node:electron'
+import { ipcMain } from 'electron'
 import { getDecryptedValues } from './credentialsStore.mjs'
 import {
   resolveBitrixDialogId,

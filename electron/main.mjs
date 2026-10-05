@@ -7,6 +7,7 @@ import { registerCredentialsIpc } from './credentialsIpc.mjs'
 import { registerErrorEngineIpc } from './errorEngineIpc.mjs'
 import { registerVendorSessionIpc } from './vendorSessionIpc.mjs'
 import { registerQcExportIpc } from './qcExportIpc.mjs'
+import { registerCustomExportIpc } from './export/exportIpc.mjs'
 import { registerQcIpc } from './qcIpc.mjs'
 import { registerBitrix24Ipc } from './bitrix24Ipc.mjs'
 
@@ -60,6 +61,7 @@ app.whenReady().then(() => {
   registerCredentialsIpc()
   registerQcIpc()
   registerQcExportIpc()
+  registerCustomExportIpc()
   registerErrorEngineIpc()
   registerVendorSessionIpc()
   registerBitrix24Ipc()
