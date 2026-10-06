@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Alert,
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
+  Divider,
   FormControlLabel,
   IconButton,
-  Paper,
+  Stack,
   Switch,
   Table,
   TableBody,
@@ -19,11 +21,16 @@ import {
 } from '@mui/material'
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
+import BookmarkBorderOutlinedIcon from '@mui/icons-material/BookmarkBorderOutlined'
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined'
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
+import TableChartOutlinedIcon from '@mui/icons-material/TableChartOutlined'
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined'
+import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
 import { useToast } from '../components/toast'
 import { useBatchDemo } from '../context/BatchDemoContext'
+import { useAppTheme } from '../theme'
 import { generateCustomExcel } from '../services/customExportApi'
 import type { CustomExportConfig, CustomExportSummary } from '../types/customExport'
 import {
@@ -39,27 +46,16 @@ import {
   listCustomExportTemplates,
   saveCustomExportTemplate,
 } from '../utils/customExportStorage'
-import {
-  countExportVerdicts,
-  filterQcResultsForExport,
-  type ExportVerdictFilter,
-} from '../utils/qcExport'
+import { countExportVerdicts, filterQcResultsForExport } from '../utils/qcExport'
 import {
   buildExportRowValues,
   buildMandatoryExportColumns,
   discoverExportCatalog,
   type ExportColumnDef,
 } from '../utils/qcExportColumns'
+import { VerdictFilterChipGroup } from '../components/export/VerdictFilterChipGroup'
 
 const PREVIEW_LIMIT = 10
-
-const FILTER_OPTIONS: { key: ExportVerdictFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'pass', label: 'Pass' },
-  { key: 'fail', label: 'Fail' },
-  { key: 'manual', label: 'Manual' },
-  { key: 'exceptions', label: 'Exceptions' },
-]
 
 const LOCK_MESSAGE =
   'Export settings locked — QC batch is running. Settings will unlock after batch completes or stops.'
@@ -109,9 +105,75 @@ function isBatchExportLocked(status: string): boolean {
   return status === 'running' || status === 'paused'
 }
 
+type SettingsSectionProps = {
+  title: string
+  description?: string
+  icon?: ReactNode
+  children: ReactNode
+  isDark: boolean
+}
+
+function SettingsSection({ title, description, icon, children, isDark }: SettingsSectionProps) {
+  return (
+    <Box
+      sx={{
+        borderRadius: 2,
+        border: '1px solid',
+        borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+        bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.9)',
+        overflow: 'hidden',
+      }}
+    >
+      <Box
+        sx={{
+          px: 2,
+          py: 1.5,
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 1.25,
+        }}
+      >
+        {icon && (
+          <Box
+            sx={{
+              mt: 0.15,
+              width: 28,
+              height: 28,
+              borderRadius: 1.5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              bgcolor: isDark ? 'rgba(59,130,246,0.12)' : 'rgba(59,130,246,0.08)',
+              color: 'primary.main',
+              flexShrink: 0,
+            }}
+          >
+            {icon}
+          </Box>
+        )}
+        <Box sx={{ minWidth: 0 }}>
+          <Typography sx={{ fontSize: '13px', fontWeight: 650, letterSpacing: '-0.01em', lineHeight: 1.3 }}>
+            {title}
+          </Typography>
+          {description && (
+            <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 0.35, lineHeight: 1.45 }}>
+              {description}
+            </Typography>
+          )}
+        </Box>
+      </Box>
+      <Box sx={{ p: 2.25 }}>{children}</Box>
+    </Box>
+  )
+}
+
 export function ExportCustomizationPage() {
   const { completed, status, startedAt } = useBatchDemo()
   const { showToast } = useToast()
+  const { mode } = useAppTheme()
+  const isDark = mode === 'dark'
   const [now, setNow] = useState(() => Date.now())
   const [draft, setDraft] = useState<CustomExportDraft>(() => readExportDraft())
   const [templateName, setTemplateName] = useState('')
@@ -126,6 +188,11 @@ export function ExportCustomizationPage() {
   )
   const optionalByKey = useMemo(() => new Map(optional.map((c) => [c.key, c])), [optional])
   const mandatoryColumns = useMemo(() => buildMandatoryExportColumns(), [])
+
+  const panelBg = isDark ? '#121214' : '#f8fafc'
+  const previewShellBg = isDark
+    ? 'linear-gradient(180deg, rgba(22,22,24,0.98) 0%, rgba(12,12,13,0.98) 100%)'
+    : 'linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%)'
 
   useEffect(() => {
     if (isLocked) {
@@ -185,6 +252,11 @@ export function ExportCustomizationPage() {
   const summary = useMemo(
     () => buildSummary(filteredRows, startedAt, status, now),
     [filteredRows, startedAt, status, now],
+  )
+
+  const optionalEnabledCount = useMemo(
+    () => effectiveDraft.optionalOrder.filter((k) => effectiveDraft.optionalEnabled[k]).length,
+    [effectiveDraft.optionalEnabled, effectiveDraft.optionalOrder],
   )
 
   const updateDraft = useCallback(
@@ -289,80 +361,101 @@ export function ExportCustomizationPage() {
 
   const controlsDisabled = isLocked
 
+  const columnRowSx = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    px: 1,
+    py: 0.65,
+    borderRadius: 1.5,
+    transition: 'background-color 120ms ease',
+    '&:hover': {
+      bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
+    },
+  } as const
+
   const renderOptionalRow = (key: string, index: number) => {
     const col = optionalByKey.get(key)
     if (!col) return null
+    const checked = Boolean(effectiveDraft.optionalEnabled[key])
     return (
-      <Box
-        key={key}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 0.5,
-          py: 0.25,
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-        }}
-      >
+      <Box key={key} sx={columnRowSx}>
         <Checkbox
           size="small"
           disabled={controlsDisabled}
-          checked={Boolean(effectiveDraft.optionalEnabled[key])}
-          onChange={(_, checked) =>
+          checked={checked}
+          onChange={(_, nextChecked) =>
             setDraft((prev) => ({
               ...prev,
-              optionalEnabled: { ...prev.optionalEnabled, [key]: checked },
+              optionalEnabled: { ...prev.optionalEnabled, [key]: nextChecked },
             }))
           }
+          sx={{ p: 0.25 }}
         />
-        <Typography sx={{ fontSize: '12px', flex: 1, minWidth: 0 }} noWrap title={col.label}>
+        <Typography
+          sx={{
+            fontSize: '12px',
+            flex: 1,
+            minWidth: 0,
+            fontWeight: checked ? 500 : 400,
+            color: checked ? 'text.primary' : 'text.secondary',
+          }}
+          noWrap
+          title={col.label}
+        >
           {col.label}
         </Typography>
-        <IconButton
-          size="small"
-          aria-label="Move up"
-          disabled={controlsDisabled || index === 0}
-          onClick={() => moveOptionalColumn(index, -1)}
-        >
-          <ArrowUpwardIcon sx={{ fontSize: 16 }} />
-        </IconButton>
-        <IconButton
-          size="small"
-          aria-label="Move down"
-          disabled={controlsDisabled || index === effectiveDraft.optionalOrder.length - 1}
-          onClick={() => moveOptionalColumn(index, 1)}
-        >
-          <ArrowDownwardIcon sx={{ fontSize: 16 }} />
-        </IconButton>
+        <Stack direction="row" spacing={0.25} sx={{ flexShrink: 0 }}>
+          <IconButton
+            size="small"
+            aria-label="Move up"
+            disabled={controlsDisabled || index === 0}
+            onClick={() => moveOptionalColumn(index, -1)}
+            sx={{ width: 28, height: 28 }}
+          >
+            <ArrowUpwardIcon sx={{ fontSize: 15 }} />
+          </IconButton>
+          <IconButton
+            size="small"
+            aria-label="Move down"
+            disabled={controlsDisabled || index === effectiveDraft.optionalOrder.length - 1}
+            onClick={() => moveOptionalColumn(index, 1)}
+            sx={{ width: 28, height: 28 }}
+          >
+            <ArrowDownwardIcon sx={{ fontSize: 15 }} />
+          </IconButton>
+        </Stack>
       </Box>
     )
   }
 
   const renderMandatoryRow = (col: ExportColumnDef) => (
-    <Box
-      key={col.key}
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 0.5,
-        py: 0.25,
-        borderBottom: '1px solid',
-        borderColor: 'divider',
-        opacity: 0.95,
-      }}
-    >
-      <Checkbox size="small" checked disabled />
-      <Typography sx={{ fontSize: '12px', flex: 1, minWidth: 0 }} title={col.label}>
+    <Box key={col.key} sx={{ ...columnRowSx, opacity: 0.92, '&:hover': { bgcolor: 'transparent' } }}>
+      <Checkbox size="small" checked disabled sx={{ p: 0.25 }} />
+      <Typography sx={{ fontSize: '12px', flex: 1, minWidth: 0, fontWeight: 500 }} title={col.label}>
         {col.label}
       </Typography>
-      <Typography sx={{ fontSize: '10px', color: 'text.secondary', fontWeight: 600 }}>REQUIRED</Typography>
+      <Chip
+        label="Required"
+        size="small"
+        sx={{
+          height: 22,
+          fontSize: '10px',
+          fontWeight: 600,
+          letterSpacing: '0.02em',
+          bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+          color: 'text.secondary',
+          border: '1px solid',
+          borderColor: 'divider',
+        }}
+      />
     </Box>
   )
 
   return (
     <PageFrame
       title="Export Customization"
-      subtitle="Configure Excel export before QC · locked while batch runs"
+      subtitle="Shape your Excel export before QC runs — settings lock when a batch starts"
       actions={
         <Button
           variant="contained"
@@ -370,7 +463,14 @@ export function ExportCustomizationPage() {
           disabled={exporting || completed.length === 0}
           startIcon={exporting ? <CircularProgress size={16} color="inherit" /> : <FileDownloadOutlinedIcon />}
           onClick={() => void handleExport()}
-          sx={{ textTransform: 'none', fontWeight: 600 }}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 600,
+            px: 2,
+            py: 0.85,
+            borderRadius: 2,
+            boxShadow: isDark ? '0 8px 24px rgba(59,130,246,0.25)' : '0 8px 20px rgba(59,130,246,0.2)',
+          }}
         >
           Export to Excel (.xlsx)
         </Button>
@@ -379,8 +479,14 @@ export function ExportCustomizationPage() {
       {isLocked && (
         <Alert
           severity="info"
-          icon={<LockOutlinedIcon fontSize="inherit" />}
-          sx={{ borderRadius: 0.5, '& .MuiAlert-message': { fontSize: '13px' } }}
+          icon={<LockOutlinedIcon fontSize="small" />}
+          sx={{
+            borderRadius: 2,
+            border: '1px solid',
+            borderColor: isDark ? 'rgba(59,130,246,0.35)' : 'rgba(59,130,246,0.25)',
+            bgcolor: isDark ? 'rgba(59,130,246,0.08)' : 'rgba(59,130,246,0.06)',
+            '& .MuiAlert-message': { fontSize: '13px', lineHeight: 1.5 },
+          }}
         >
           {LOCK_MESSAGE}
         </Alert>
@@ -389,115 +495,152 @@ export function ExportCustomizationPage() {
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', lg: 'minmax(280px, 360px) 1fr' },
-          gap: 2,
-          alignItems: 'start',
-          pointerEvents: controlsDisabled ? 'none' : 'auto',
-          opacity: controlsDisabled ? 0.72 : 1,
+          gridTemplateColumns: { xs: '1fr', xl: '400px minmax(0, 1fr)' },
+          gap: 2.5,
+          alignItems: 'stretch',
+          minHeight: { md: 520 },
         }}
       >
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary', mb: 1 }}>
-              VERDICT FILTER
-            </Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-              {FILTER_OPTIONS.map((option) => {
-                const selected = effectiveDraft.verdictFilter === option.key
-                return (
-                  <Button
-                    key={option.key}
-                    size="small"
-                    variant={selected ? 'contained' : 'outlined'}
-                    color="inherit"
-                    disabled={controlsDisabled}
-                    onClick={() => updateDraft({ verdictFilter: option.key })}
-                    sx={{ textTransform: 'none', fontSize: '11px', minHeight: 28 }}
-                  >
-                    {option.label} ({verdictCounts[option.key]})
-                  </Button>
-                )
-              })}
-            </Box>
-          </Paper>
-
-          <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <FormControlLabel
-              sx={{
-                alignItems: 'center',
-                m: 0,
-                gap: 1,
-                '& .MuiSwitch-root': { mr: 1 },
-              }}
-              control={
-                <Switch
-                  checked={effectiveDraft.includeSummarySheet}
-                  onChange={(_, checked) => updateDraft({ includeSummarySheet: checked })}
-                  size="small"
-                  disabled={controlsDisabled}
-                />
-              }
-              label={<Typography sx={{ fontSize: '13px' }}>Include Summary sheet</Typography>}
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 1.75,
+            maxHeight: { xl: 'calc(100vh - 200px)' },
+            overflowY: { xl: 'auto' },
+            pr: { xl: 0.5 },
+            pointerEvents: controlsDisabled ? 'none' : 'auto',
+            opacity: controlsDisabled ? 0.65 : 1,
+            transition: 'opacity 160ms ease',
+          }}
+        >
+          <SettingsSection
+            isDark={isDark}
+            title="Verdict filter"
+            description="Only rows matching the selected verdict are exported"
+            icon={<TuneOutlinedIcon sx={{ fontSize: 16 }} />}
+          >
+            <VerdictFilterChipGroup
+              value={effectiveDraft.verdictFilter}
+              onChange={(verdictFilter) => updateDraft({ verdictFilter })}
+              counts={verdictCounts}
+              disabled={controlsDisabled}
+              isDark={isDark}
             />
-            {effectiveDraft.includeSummarySheet && (
-              <Box sx={{ mt: 1, pl: 0.5 }}>
-                <Typography sx={{ fontSize: '12px', color: 'text.secondary' }}>
-                  Total SKUs {summary.total} · Pass {summary.passPct} · Fail {summary.failPct} ·{' '}
-                  {summary.timeTakenLabel}
-                </Typography>
-              </Box>
-            )}
-          </Paper>
+          </SettingsSection>
 
-          <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary', mb: 1 }}>
-              MANDATORY COLUMNS
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          <SettingsSection
+            isDark={isDark}
+            title="Summary sheet"
+            description="Optional second worksheet with batch-level stats"
+            icon={<TableChartOutlinedIcon sx={{ fontSize: 16 }} />}
+          >
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: 2,
+                flexWrap: 'wrap',
+              }}
+            >
+              <FormControlLabel
+                sx={{
+                  alignItems: 'center',
+                  m: 0,
+                  gap: 1.25,
+                  '& .MuiSwitch-root': { mr: 0.5 },
+                }}
+                control={
+                  <Switch
+                    checked={effectiveDraft.includeSummarySheet}
+                    onChange={(_, checked) => updateDraft({ includeSummarySheet: checked })}
+                    disabled={controlsDisabled}
+                  />
+                }
+                label={
+                  <Typography sx={{ fontSize: '13px', fontWeight: 500 }}>Include summary sheet</Typography>
+                }
+              />
+              {effectiveDraft.includeSummarySheet && (
+                <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                  <Chip size="small" label={`${summary.total} SKUs`} variant="outlined" />
+                  <Chip size="small" label={`Pass ${summary.passPct}`} color="success" variant="outlined" />
+                  <Chip size="small" label={`Fail ${summary.failPct}`} color="error" variant="outlined" />
+                  <Chip size="small" label={summary.timeTakenLabel} variant="outlined" />
+                </Stack>
+              )}
+            </Box>
+          </SettingsSection>
+
+          <SettingsSection
+            isDark={isDark}
+            title="Mandatory columns"
+            description={`${mandatoryColumns.length} fields always included in every export`}
+            icon={<ViewColumnOutlinedIcon sx={{ fontSize: 16 }} />}
+          >
+            <Box sx={{ maxHeight: 220, overflowY: 'auto', pr: 0.5, mr: -0.5 }}>
               {mandatoryColumns.map(renderMandatoryRow)}
             </Box>
-          </Paper>
+          </SettingsSection>
 
-          <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary', mb: 1 }}>
-              OPTIONAL COLUMNS
-            </Typography>
-            <Typography sx={{ fontSize: '11px', color: 'text.secondary', mb: 1 }}>
-              From QC result structure · default all selected
-            </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+          <SettingsSection
+            isDark={isDark}
+            title="Optional columns"
+            description={`${optionalEnabledCount} of ${effectiveDraft.optionalOrder.length} selected · reorder as needed`}
+            icon={<ViewColumnOutlinedIcon sx={{ fontSize: 16 }} />}
+          >
+            <Box sx={{ maxHeight: 240, overflowY: 'auto', pr: 0.5, mr: -0.5 }}>
               {effectiveDraft.optionalOrder.map((key, index) => renderOptionalRow(key, index))}
             </Box>
-          </Paper>
+          </SettingsSection>
 
-          <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-            <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', color: 'text.secondary', mb: 1 }}>
-              TEMPLATES
-            </Typography>
-            <Box sx={{ display: 'flex', gap: 1, mb: 1.5 }}>
+          <SettingsSection
+            isDark={isDark}
+            title="Templates"
+            description="Save and reuse export layouts"
+            icon={<BookmarkBorderOutlinedIcon sx={{ fontSize: 16 }} />}
+          >
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1.5 }}>
               <TextField
                 size="small"
-                placeholder="Template name"
+                placeholder="e.g. Quick report"
                 value={templateName}
                 onChange={(e) => setTemplateName(e.target.value)}
                 disabled={controlsDisabled}
                 fullWidth
-                sx={{ '& input': { fontSize: '13px' } }}
+                sx={{
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: 2,
+                    fontSize: '13px',
+                    bgcolor: isDark ? 'rgba(0,0,0,0.25)' : 'background.paper',
+                  },
+                }}
               />
               <Button
-                variant="outlined"
-                size="small"
+                variant="contained"
+                color="inherit"
                 disabled={controlsDisabled}
                 onClick={handleSaveTemplate}
-                sx={{ textTransform: 'none', flexShrink: 0 }}
+                sx={{
+                  textTransform: 'none',
+                  flexShrink: 0,
+                  px: 2,
+                  borderRadius: 2,
+                  bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                }}
               >
-                Save
+                Save template
               </Button>
-            </Box>
+            </Stack>
             {templates.length === 0 ? (
-              <Typography sx={{ fontSize: '12px', color: 'text.secondary' }}>No saved templates yet.</Typography>
+              <Typography sx={{ fontSize: '12px', color: 'text.secondary', py: 1 }}>
+                No templates yet. Save your current layout to load it in one click later.
+              </Typography>
             ) : (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              <Stack spacing={0.75}>
                 {templates.map((tpl) => (
                   <Box
                     key={tpl.id}
@@ -506,13 +649,26 @@ export function ExportCustomizationPage() {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 1,
+                      px: 1.25,
+                      py: 0.75,
+                      borderRadius: 2,
+                      border: '1px solid',
+                      borderColor: 'divider',
+                      bgcolor: isDark ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.6)',
                     }}
                   >
                     <Button
                       size="small"
                       disabled={controlsDisabled}
                       onClick={() => loadTemplate(tpl.config)}
-                      sx={{ textTransform: 'none', fontSize: '12px', justifyContent: 'flex-start' }}
+                      sx={{
+                        textTransform: 'none',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        justifyContent: 'flex-start',
+                        color: 'text.primary',
+                        px: 0.5,
+                      }}
                     >
                       {tpl.name}
                     </Button>
@@ -524,31 +680,84 @@ export function ExportCustomizationPage() {
                         deleteCustomExportTemplate(tpl.id)
                         setTemplates(listCustomExportTemplates())
                       }}
-                      sx={{ textTransform: 'none', fontSize: '11px', color: 'text.secondary', minWidth: 0 }}
+                      sx={{
+                        textTransform: 'none',
+                        fontSize: '11px',
+                        color: 'text.secondary',
+                        minWidth: 0,
+                      }}
                     >
-                      Delete
+                      Remove
                     </Button>
                   </Box>
                 ))}
-              </Box>
+              </Stack>
             )}
-          </Paper>
+          </SettingsSection>
         </Box>
 
-        <Box sx={{ pointerEvents: 'auto' }}>
-          <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 1 }}>
-            Preview
-            <Typography component="span" sx={{ fontSize: '12px', fontWeight: 400, color: 'text.secondary', ml: 1 }}>
-              First {PREVIEW_LIMIT} of {filteredRows.length} filtered rows · {activeColumnKeys.length} columns
-              {isLocked ? ' · locked config' : ''}
-            </Typography>
-          </Typography>
-          <Paper sx={{ borderRadius: 0.5, border: '1px solid', borderColor: 'divider', overflow: 'auto' }}>
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: 0,
+            borderRadius: 2.5,
+            border: '1px solid',
+            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+            background: previewShellBg,
+            overflow: 'hidden',
+            boxShadow: isDark ? '0 24px 48px rgba(0,0,0,0.35)' : '0 16px 40px rgba(15,23,42,0.08)',
+          }}
+        >
+          <Box
+            sx={{
+              px: 2.5,
+              py: 2,
+              borderBottom: '1px solid',
+              borderColor: 'divider',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              bgcolor: panelBg,
+            }}
+          >
+            <Box>
+              <Typography sx={{ fontSize: '15px', fontWeight: 650, letterSpacing: '-0.02em' }}>
+                Live preview
+              </Typography>
+              <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.35 }}>
+                First {PREVIEW_LIMIT} rows · {filteredRows.length} match filter · {activeColumnKeys.length} columns
+                {isLocked ? ' · locked configuration' : ''}
+              </Typography>
+            </Box>
+            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+              <Chip size="small" label={`${mandatoryColumns.length} required`} />
+              <Chip size="small" label={`${optionalEnabledCount} optional`} variant="outlined" />
+            </Stack>
+          </Box>
+
+          <Box sx={{ flex: 1, minHeight: 280, overflow: 'auto', bgcolor: isDark ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.5)' }}>
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
                   {previewHeaders.map((label) => (
-                    <TableCell key={label} sx={{ fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                    <TableCell
+                      key={label}
+                      sx={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        letterSpacing: '0.06em',
+                        textTransform: 'uppercase',
+                        whiteSpace: 'nowrap',
+                        color: 'text.secondary',
+                        bgcolor: isDark ? '#1a1a1d' : '#f1f5f9',
+                        borderBottom: '1px solid',
+                        borderColor: 'divider',
+                        py: 1.25,
+                      }}
+                    >
                       {label}
                     </TableCell>
                   ))}
@@ -559,22 +768,44 @@ export function ExportCustomizationPage() {
                   <TableRow>
                     <TableCell
                       colSpan={Math.max(previewHeaders.length, 1)}
-                      sx={{ fontSize: '12px', color: 'text.secondary', py: 3 }}
+                      sx={{ border: 0, py: 6, textAlign: 'center' }}
                     >
-                      {completed.length === 0
-                        ? 'Configure columns before QC. Preview fills as results complete.'
-                        : 'No rows match the current filter.'}
+                      <Typography sx={{ fontSize: '13px', fontWeight: 500, color: 'text.primary', mb: 0.5 }}>
+                        {completed.length === 0 ? 'Ready for configuration' : 'No rows match this filter'}
+                      </Typography>
+                      <Typography sx={{ fontSize: '12px', color: 'text.secondary', maxWidth: 360, mx: 'auto' }}>
+                        {completed.length === 0
+                          ? 'Set columns and filters before starting QC. Preview populates as results arrive.'
+                          : 'Try a different verdict filter to see matching rows.'}
+                      </Typography>
                     </TableCell>
                   </TableRow>
                 )}
-                {previewRows.map((row) => {
+                {previewRows.map((row, rowIndex) => {
                   const values = buildExportRowValues(row, activeColumnKeys)
                   return (
-                    <TableRow key={row.id}>
+                    <TableRow
+                      key={row.id}
+                      sx={{
+                        bgcolor:
+                          rowIndex % 2 === 0
+                            ? 'transparent'
+                            : isDark
+                              ? 'rgba(255,255,255,0.02)'
+                              : 'rgba(15,23,42,0.02)',
+                      }}
+                    >
                       {values.map((value, i) => (
                         <TableCell
                           key={`${row.id}-${activeColumnKeys[i]}`}
-                          sx={{ fontSize: '12px', maxWidth: 220, whiteSpace: 'nowrap' }}
+                          sx={{
+                            fontSize: '12px',
+                            maxWidth: 240,
+                            whiteSpace: 'nowrap',
+                            borderColor: 'divider',
+                            py: 1.1,
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
                           title={value}
                         >
                           {value}
@@ -585,10 +816,18 @@ export function ExportCustomizationPage() {
                 })}
               </TableBody>
             </Table>
-          </Paper>
-          <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 1 }}>
-            Excel export: bold headers, frozen top row, auto-fit widths, Pass/Fail highlighting on VERDICT.
-          </Typography>
+          </Box>
+
+          <Divider />
+          <Box sx={{ px: 2.5, py: 1.5, bgcolor: panelBg }}>
+            <Typography sx={{ fontSize: '11px', color: 'text.secondary', lineHeight: 1.5 }}>
+              Exported workbook: bold headers, frozen top row, auto-fit columns, and Pass/Fail highlighting on{' '}
+              <Typography component="span" sx={{ fontSize: '11px', fontWeight: 600, color: 'text.primary' }}>
+                VERDICT
+              </Typography>
+              .
+            </Typography>
+          </Box>
         </Box>
       </Box>
     </PageFrame>

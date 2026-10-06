@@ -13,7 +13,8 @@ export function FullExport() {
 
   return (
     <ExportBatchPanel
-      title="FULL EXPORT"
+      title="Full batch export"
+      description="Complete batch file — unlocks when every SKU is done"
       statusText={statusText}
       rows={completed}
       batchTotal={total}
