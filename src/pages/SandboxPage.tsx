@@ -10,17 +10,15 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Chip,
   CircularProgress,
-  FormControlLabel,
-  FormGroup,
   Paper,
   TextField,
   Typography,
 } from '@mui/material'
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
+import { InputFieldChipSelect } from '../components/input/InputFieldChipSelect'
 import { RawScrapeComparePair, SandboxQcComparisons } from '../components/sandbox'
 import { QcVerdictChip } from '../components/status'
 import { useToast } from '../components/toast'
@@ -463,20 +461,30 @@ export function SandboxPage() {
       }
     >
       {/* Column configurator — compact */}
-      <Paper sx={{ p: 1.5, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
+      <Paper
+        sx={{
+          p: 2,
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: isDark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)',
+          bgcolor: isDark ? '#141416' : '#ffffff',
+        }}
+      >
         <Box
           sx={{
             display: 'flex',
             alignItems: { xs: 'flex-start', sm: 'center' },
             justifyContent: 'space-between',
-            gap: 1,
+            gap: 1.25,
             flexWrap: 'wrap',
-            mb: 0.75,
+            mb: 1.5,
           }}
         >
           <Box>
-            <Typography sx={{ fontSize: '13px', fontWeight: 700 }}>Column Configurator</Typography>
-            <Typography sx={{ fontSize: '11px', color: 'text.secondary' }}>
+            <Typography sx={{ fontSize: '14px', fontWeight: 650, letterSpacing: '-0.01em' }}>
+              Column Configurator
+            </Typography>
+            <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.3 }}>
               Defines paste value order. Headers are not accepted.
             </Typography>
           </Box>
@@ -487,7 +495,14 @@ export function SandboxPage() {
               startIcon={<ContentCopyOutlinedIcon sx={{ fontSize: 14 }} />}
               onClick={handleAutoCopyFromUpload}
               disabled={running}
-              sx={{ height: 28, fontSize: '11px', borderRadius: 0.5, px: 1 }}
+              sx={{
+                height: 32,
+                fontSize: '12px',
+                fontWeight: 600,
+                textTransform: 'none',
+                borderRadius: 1.75,
+                px: 1.25,
+              }}
             >
               Auto Copy from Upload
             </Button>
@@ -496,30 +511,37 @@ export function SandboxPage() {
               size="small"
               onClick={handleSaveFields}
               disabled={draftIds.length === 0 || !draftDirty || running}
-              sx={{ height: 28, fontSize: '11px', borderRadius: 0.5, boxShadow: 'none', px: 1.25 }}
+              sx={{
+                height: 32,
+                fontSize: '12px',
+                fontWeight: 600,
+                textTransform: 'none',
+                borderRadius: 1.75,
+                boxShadow: 'none',
+                px: 1.5,
+              }}
             >
               Save
             </Button>
           </Box>
         </Box>
-        <FormGroup row sx={{ gap: 0.25, columnGap: 0.5 }}>
-          {AVAILABLE_INPUT_FIELDS.map((field) => (
-            <FormControlLabel
-              key={field.id}
-              control={
-                <Checkbox
-                  size="small"
-                  checked={draftIds.includes(field.id)}
-                  onChange={() => toggleDraft(field.id)}
-                  disabled={running}
-                  sx={{ py: 0.25 }}
-                />
-              }
-              label={<Typography sx={{ fontSize: '12px' }}>{field.label}</Typography>}
-              sx={{ mr: 1, ml: 0 }}
-            />
-          ))}
-        </FormGroup>
+        <Box
+          sx={{
+            p: 1.35,
+            borderRadius: 2,
+            border: '1px solid',
+            borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+            bgcolor: isDark ? 'rgba(0,0,0,0.18)' : 'rgba(15,23,42,0.025)',
+          }}
+        >
+          <InputFieldChipSelect
+            fields={AVAILABLE_INPUT_FIELDS}
+            selectedIds={draftIds}
+            onToggle={toggleDraft}
+            disabled={running}
+            compact
+          />
+        </Box>
       </Paper>
 
       {errors.length > 0 && (

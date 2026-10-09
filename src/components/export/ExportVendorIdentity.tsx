@@ -1,5 +1,4 @@
-import { Box, Chip, Typography } from '@mui/material'
-import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined'
+import { Box, Paper, Typography } from '@mui/material'
 import { useAppTheme } from '../../theme'
 import { useQcToolVendorDisplayName } from '../../context/QcToolConfigContext'
 
@@ -9,60 +8,35 @@ export function ExportVendorIdentity() {
   const isDark = mode === 'dark'
 
   return (
-    <Box
+    <Paper
       sx={{
+        p: { xs: 1.75, sm: 2 },
+        borderRadius: 0.5,
+        border: '1px solid',
+        borderColor: isDark ? '#2a2a2a' : 'divider',
+        bgcolor: isDark ? '#141416' : '#ffffff',
+        height: '100%',
+        minWidth: 0,
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 2,
-        flexWrap: 'wrap',
-        px: 2,
-        py: 1.5,
-        borderRadius: 2,
-        border: '1px solid',
-        borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-        bgcolor: isDark ? 'rgba(59,130,246,0.06)' : 'rgba(59,130,246,0.05)',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-        <Box
+      <Box sx={{ px: 1, textAlign: 'center', minWidth: 0, width: '100%' }}>
+        <Typography
           sx={{
-            width: 36,
-            height: 36,
-            borderRadius: 2,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            bgcolor: isDark ? 'rgba(59,130,246,0.15)' : 'rgba(59,130,246,0.12)',
-            color: 'primary.main',
-            flexShrink: 0,
+            fontSize: { xs: '16px', sm: '18px' },
+            fontWeight: 700,
+            lineHeight: 1.3,
+            letterSpacing: '-0.01em',
+            color: 'text.primary',
+            wordBreak: 'break-word',
           }}
         >
-          <StorefrontOutlinedIcon sx={{ fontSize: 20 }} />
-        </Box>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontSize: '10px', fontWeight: 700, letterSpacing: '0.08em', color: 'text.secondary' }}>
-            ACTIVE VENDOR
-          </Typography>
-          <Typography
-            sx={{
-              fontSize: '15px',
-              fontWeight: 650,
-              letterSpacing: '-0.02em',
-              lineHeight: 1.3,
-              wordBreak: 'break-word',
-            }}
-          >
-            {vendorDisplayName}
-          </Typography>
-        </Box>
+          {vendorDisplayName}
+        </Typography>
       </Box>
-      <Chip
-        size="small"
-        label="Export context"
-        variant="outlined"
-        sx={{ fontSize: '10px', fontWeight: 600, letterSpacing: '0.04em' }}
-      />
-    </Box>
+    </Paper>
   )
 }

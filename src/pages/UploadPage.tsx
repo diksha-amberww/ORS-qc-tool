@@ -13,10 +13,8 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   CircularProgress,
   FormControlLabel,
-  FormGroup,
   Paper,
   Radio,
   RadioGroup,
@@ -29,8 +27,10 @@ import {
 } from '@mui/material'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
+import { InputFieldChipSelect } from '../components/input/InputFieldChipSelect'
 import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useToast } from '../components/toast'
+import { useAppTheme } from '../theme'
 import {
   AVAILABLE_INPUT_FIELDS,
   fieldsFromIds,
@@ -209,35 +209,69 @@ const InputFieldsPanel = memo(function InputFieldsPanel({
   onToggle: (id: string) => void
   onSave: () => void
 }) {
+  const { mode } = useAppTheme()
+  const isDark = mode === 'dark'
+
   return (
-    <Paper sx={{ p: 2, borderRadius: 0.5, border: '1px solid', borderColor: 'divider' }}>
-      <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 0.5 }}>Input fields</Typography>
-      <Typography sx={{ fontSize: '12px', color: 'text.secondary', mb: 1.5 }}>
-        Check the columns required for this vendor QC tool, then click Save.
-      </Typography>
-      <FormGroup row sx={{ gap: 0.5, mb: 1.5 }}>
-        {AVAILABLE_INPUT_FIELDS.map((field) => (
-          <FormControlLabel
-            key={field.id}
-            control={
-              <Checkbox
-                size="small"
-                checked={draftIdSet.has(field.id)}
-                onChange={() => onToggle(field.id)}
-              />
-            }
-            label={<Typography sx={{ fontSize: '12px' }}>{field.label}</Typography>}
-          />
-        ))}
-      </FormGroup>
-      <Button
-        variant="contained"
-        onClick={onSave}
-        disabled={draftIdSet.size === 0 || !draftDirty}
-        sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
+    <Paper
+      sx={{
+        p: 2.25,
+        borderRadius: 2,
+        border: '1px solid',
+        borderColor: isDark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)',
+        bgcolor: isDark ? '#141416' : '#ffffff',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          justifyContent: 'space-between',
+          gap: 1.5,
+          flexWrap: 'wrap',
+          mb: 1.75,
+        }}
       >
-        Save
-      </Button>
+        <Box>
+          <Typography sx={{ fontSize: '14px', fontWeight: 650, letterSpacing: '-0.01em' }}>
+            Input fields
+          </Typography>
+          <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.35 }}>
+            Select required columns for this vendor QC tool, then save.
+          </Typography>
+        </Box>
+        <Button
+          variant="contained"
+          onClick={onSave}
+          disabled={draftIdSet.size === 0 || !draftDirty}
+          sx={{
+            height: 34,
+            px: 2,
+            fontSize: '12.5px',
+            fontWeight: 600,
+            textTransform: 'none',
+            borderRadius: 1.75,
+            boxShadow: 'none',
+          }}
+        >
+          Save
+        </Button>
+      </Box>
+      <Box
+        sx={{
+          p: 1.5,
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
+          bgcolor: isDark ? 'rgba(0,0,0,0.18)' : 'rgba(15,23,42,0.025)',
+        }}
+      >
+        <InputFieldChipSelect
+          fields={AVAILABLE_INPUT_FIELDS}
+          selectedIds={draftIdSet}
+          onToggle={onToggle}
+        />
+      </Box>
     </Paper>
   )
 })
@@ -656,17 +690,59 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         onSave={handleSaveFields}
       />
 
-      <RadioGroup row value={mode} onChange={handleModeChange}>
-        <FormControlLabel
-          value="paste"
-          control={<Radio size="small" />}
-          label={<Typography sx={{ fontSize: '12px' }}>Text paste</Typography>}
-        />
-        <FormControlLabel
-          value="file"
-          control={<Radio size="small" />}
-          label={<Typography sx={{ fontSize: '12px' }}>File upload</Typography>}
-        />
+      <RadioGroup
+        row
+        value={mode}
+        onChange={handleModeChange}
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: 1.25,
+          p: 1.25,
+          m: 0,
+          borderRadius: 2,
+          border: '1px solid',
+          borderColor: 'divider',
+          bgcolor: (theme) =>
+            theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.16)' : 'rgba(15,23,42,0.025)',
+        }}
+      >
+        {(
+          [
+            { value: 'paste', label: 'Text paste' },
+            { value: 'file', label: 'File upload' },
+          ] as const
+        ).map((option) => {
+          const selected = mode === option.value
+          return (
+            <FormControlLabel
+              key={option.value}
+              value={option.value}
+              control={<Radio size="small" sx={{ p: 0.35 }} />}
+              label={
+                <Typography sx={{ fontSize: '12.5px', fontWeight: selected ? 600 : 500 }}>
+                  {option.label}
+                </Typography>
+              }
+              sx={{
+                m: 0,
+                mr: 0,
+                px: 1.35,
+                py: 0.65,
+                borderRadius: 2,
+                border: '1px solid',
+                borderColor: selected ? 'primary.main' : 'divider',
+                bgcolor: selected
+                  ? (theme) =>
+                      theme.palette.mode === 'dark'
+                        ? 'rgba(59,130,246,0.12)'
+                        : 'rgba(59,130,246,0.08)'
+                  : 'transparent',
+                gap: 0.5,
+              }}
+            />
+          )
+        })}
       </RadioGroup>
 
       {/* Keep paste input mounted across mode switches so the full dataset is never discarded. */}

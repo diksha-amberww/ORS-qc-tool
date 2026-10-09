@@ -1,4 +1,4 @@
-import { Box, Button, Typography } from '@mui/material'
+import { Box, Button } from '@mui/material'
 import type { ExportVerdictCounts, ExportVerdictFilter } from '../../utils/qcExport'
 
 const FILTER_OPTIONS: { key: ExportVerdictFilter; label: string }[] = [
@@ -15,45 +15,7 @@ type VerdictFilterChipGroupProps = {
   counts: ExportVerdictCounts
   disabled?: boolean
   isDark: boolean
-}
-
-function chipSx(selected: boolean, isDark: boolean) {
-  return {
-    minHeight: 36,
-    px: 2,
-    py: 0.75,
-    borderRadius: 999,
-    fontSize: '12px',
-    fontWeight: selected ? 600 : 500,
-    lineHeight: 1.25,
-    textTransform: 'none',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0.75,
-    border: '1px solid',
-    borderColor: selected ? 'primary.main' : isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.12)',
-    bgcolor: selected
-      ? isDark
-        ? 'rgba(59,130,246,0.18)'
-        : 'rgba(59,130,246,0.1)'
-      : isDark
-        ? 'rgba(255,255,255,0.02)'
-        : 'transparent',
-    color: selected ? (isDark ? '#e0f2fe' : 'primary.dark') : 'text.secondary',
-    boxShadow: selected ? (isDark ? '0 0 0 1px rgba(59,130,246,0.2)' : 'none') : 'none',
-    transition: 'background-color 120ms ease, border-color 120ms ease',
-    '&:hover': {
-      bgcolor: selected
-        ? isDark
-          ? 'rgba(59,130,246,0.22)'
-          : 'rgba(59,130,246,0.14)'
-        : isDark
-          ? 'rgba(255,255,255,0.06)'
-          : 'rgba(15,23,42,0.05)',
-      borderColor: selected ? 'primary.main' : isDark ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.16)',
-    },
-  } as const
+  compact?: boolean
 }
 
 export function VerdictFilterChipGroup({
@@ -62,17 +24,19 @@ export function VerdictFilterChipGroup({
   counts,
   disabled = false,
   isDark,
+  compact = false,
 }: VerdictFilterChipGroupProps) {
+  const border = isDark ? '#2a2a2a' : 'rgba(15,23,42,0.12)'
+  const selectedBg = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(24,24,27,0.08)'
+  const selectedBorder = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(24,24,27,0.18)'
+
   return (
     <Box
       sx={{
         display: 'flex',
         flexWrap: 'wrap',
         alignItems: 'center',
-        gap: 1.25,
-        p: 1.25,
-        borderRadius: 2,
-        bgcolor: isDark ? 'rgba(0,0,0,0.22)' : 'rgba(15,23,42,0.04)',
+        gap: compact ? 0.75 : 1,
       }}
     >
       {FILTER_OPTIONS.map((option) => {
@@ -81,26 +45,36 @@ export function VerdictFilterChipGroup({
           <Button
             key={option.key}
             size="small"
+            variant="outlined"
+            color="inherit"
             disabled={disabled}
             onClick={() => onChange(option.key)}
-            sx={chipSx(selected, isDark)}
+            sx={{
+              minHeight: compact ? 28 : 32,
+              px: compact ? 1.1 : 1.35,
+              py: compact ? 0.35 : 0.5,
+              fontSize: compact ? '11px' : '12px',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              borderRadius: 0.5,
+              border: '1px solid',
+              borderColor: selected ? selectedBorder : border,
+              color: selected ? 'text.primary' : 'text.secondary',
+              bgcolor: selected ? selectedBg : 'transparent',
+              boxShadow: 'none',
+              textTransform: 'none',
+              '&:hover': {
+                bgcolor: selected
+                  ? selectedBg
+                  : isDark
+                    ? 'rgba(255,255,255,0.04)'
+                    : 'rgba(15,23,42,0.04)',
+                borderColor: selected ? selectedBorder : border,
+              },
+              '&.Mui-disabled': { opacity: 0.5 },
+            }}
           >
-            <Typography component="span" sx={{ fontSize: 'inherit', fontWeight: 'inherit', lineHeight: 'inherit' }}>
-              {option.label}
-            </Typography>
-            <Typography
-              component="span"
-              sx={{
-                fontSize: '11px',
-                fontWeight: 600,
-                fontVariantNumeric: 'tabular-nums',
-                opacity: selected ? 0.95 : 0.65,
-                minWidth: '1.25em',
-                textAlign: 'center',
-              }}
-            >
-              {counts[option.key]}
-            </Typography>
+            {option.label} ({counts[option.key]})
           </Button>
         )
       })}

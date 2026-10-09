@@ -9,7 +9,6 @@ export function PartialExport() {
   return (
     <ExportBatchPanel
       title="Partial export"
-      description="Download finished rows anytime during or after QC"
       statusText={`${completed.length} finished`}
       rows={completed}
       batchTotal={total}

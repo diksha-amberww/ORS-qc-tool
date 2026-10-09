@@ -1,6 +1,5 @@
 import type { CustomExcelExportRequest, CustomExcelExportResponse } from '../types/customExport'
 import { downloadBase64File } from '../utils/downloadBinary'
-import { generateCustomExcelInProcess } from './customExport/generateCustomExcel'
 
 function exportBridge() {
   return typeof window !== 'undefined' ? window.electronAPI?.export : undefined
@@ -17,5 +16,7 @@ export async function generateCustomExcel(
     }
     return result
   }
+  // Lazy-load ExcelJS only for web/dev fallback so the main UI bundle does not depend on it at startup.
+  const { generateCustomExcelInProcess } = await import('./customExport/generateCustomExcel')
   return generateCustomExcelInProcess(request)
 }

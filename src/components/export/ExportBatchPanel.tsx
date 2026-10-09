@@ -1,7 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Box, Button, Chip, CircularProgress, Stack, Typography } from '@mui/material'
-import GridOnOutlinedIcon from '@mui/icons-material/GridOnOutlined'
-import TableViewOutlinedIcon from '@mui/icons-material/TableViewOutlined'
+import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import { useAppTheme } from '../../theme'
 import { useToast } from '../toast'
 import { exportQcBatch } from '../../services/qcExportApi'
@@ -11,7 +9,6 @@ import {
   filterQcResultsForExport,
   type ExportVerdictFilter,
 } from '../../utils/qcExport'
-import { VerdictFilterChipGroup } from './VerdictFilterChipGroup'
 
 const EXPORT_FORMAT_STORAGE_KEY = 'grand_qc_export_format'
 
@@ -26,6 +23,14 @@ function readDefaultExportFormat(): 'csv' | 'xlsx' {
 
 type ExportScope = 'partial' | 'full'
 
+const FILTER_OPTIONS: { key: ExportVerdictFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'pass', label: 'Pass' },
+  { key: 'fail', label: 'Fail' },
+  { key: 'manual', label: 'Manual' },
+  { key: 'exceptions', label: 'Exceptions' },
+]
+
 type ExportBatchPanelProps = {
   title: string
   statusText: string
@@ -34,7 +39,6 @@ type ExportBatchPanelProps = {
   vendorDisplayName?: string
   exportEnabled: boolean
   exportScope: ExportScope
-  description: string
 }
 
 export function ExportBatchPanel({
@@ -45,7 +49,6 @@ export function ExportBatchPanel({
   vendorDisplayName,
   exportEnabled,
   exportScope,
-  description,
 }: ExportBatchPanelProps) {
   const { mode } = useAppTheme()
   const { showToast } = useToast()
@@ -55,11 +58,7 @@ export function ExportBatchPanel({
 
   const counts = useMemo(() => countExportVerdicts(rows), [rows])
   const defaultFormat = readDefaultExportFormat()
-
-  const filteredRows = useMemo(
-    () => filterQcResultsForExport(rows, filter),
-    [rows, filter],
-  )
+  const filteredRows = useMemo(() => filterQcResultsForExport(rows, filter), [rows, filter])
 
   const runExport = useCallback(
     async (format: 'csv' | 'xlsx') => {
@@ -115,121 +114,139 @@ export function ExportBatchPanel({
     ],
   )
 
-  const shellSx = {
-    height: '100%',
-    minWidth: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    borderRadius: 2,
-    border: '1px solid',
-    borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-    bgcolor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.9)',
-    overflow: 'hidden',
-  } as const
+  const border = isDark ? '#2a2a2a' : 'rgba(15,23,42,0.12)'
+  const selectedBg = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(24,24,27,0.08)'
+  const selectedBorder = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(24,24,27,0.18)'
 
   return (
-    <Box sx={shellSx}>
-      <Box
-        sx={{
-          px: 2,
-          py: 1.75,
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 1.5,
-        }}
-      >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontSize: '14px', fontWeight: 650, letterSpacing: '-0.02em' }}>
-            {title}
-          </Typography>
-          <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 0.35, lineHeight: 1.45 }}>
-            {description}
-          </Typography>
-        </Box>
-        <Chip
-          size="small"
-          label={statusText}
+    <Box
+      sx={{
+        height: '100%',
+        minWidth: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+        p: { xs: 1.75, sm: 2 },
+        borderRadius: 0.5,
+        border: '1px solid',
+        borderColor: border,
+        bgcolor: isDark ? '#141416' : '#ffffff',
+      }}
+    >
+      <Box>
+        <Typography
           sx={{
-            height: 24,
             fontSize: '11px',
-            fontWeight: 600,
-            fontVariantNumeric: 'tabular-nums',
-            bgcolor: isDark ? 'rgba(0,0,0,0.25)' : 'rgba(15,23,42,0.05)',
-            border: '1px solid',
-            borderColor: 'divider',
+            fontWeight: 700,
+            letterSpacing: '0.04em',
+            color: 'text.secondary',
+            textTransform: 'uppercase',
           }}
-        />
+        >
+          {title}
+        </Typography>
+        <Typography
+          sx={{
+            fontSize: '12px',
+            color: 'text.secondary',
+            mt: 0.5,
+            lineHeight: 1.45,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {statusText}
+        </Typography>
       </Box>
 
-      <Box sx={{ p: 2.25, display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
-        <Box>
-          <Typography
-            sx={{
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.08em',
-              color: 'text.secondary',
-              mb: 1.25,
-            }}
-          >
-            VERDICT FILTER
-          </Typography>
-          <VerdictFilterChipGroup
-            value={filter}
-            onChange={setFilter}
-            counts={counts}
-            isDark={isDark}
-          />
-          <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 1.25, lineHeight: 1.45 }}>
-            {filteredRows.length} row{filteredRows.length === 1 ? '' : 's'} match this filter
-          </Typography>
-        </Box>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+        {FILTER_OPTIONS.map((option) => {
+          const selected = filter === option.key
+          return (
+            <Button
+              key={option.key}
+              variant="outlined"
+              color="inherit"
+              onClick={() => setFilter(option.key)}
+              sx={{
+                minHeight: 28,
+                px: 1.1,
+                py: 0.35,
+                fontSize: '11px',
+                fontWeight: 600,
+                lineHeight: 1.2,
+                borderRadius: 0.5,
+                border: '1px solid',
+                borderColor: selected ? selectedBorder : border,
+                color: selected ? 'text.primary' : 'text.secondary',
+                bgcolor: selected ? selectedBg : 'transparent',
+                boxShadow: 'none',
+                textTransform: 'none',
+                '&:hover': {
+                  bgcolor: selected ? selectedBg : isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
+                  borderColor: selected ? selectedBorder : border,
+                },
+              }}
+            >
+              {option.label} ({counts[option.key]})
+            </Button>
+          )
+        })}
+      </Box>
 
-        <Stack direction="row" spacing={1.25} sx={{ mt: 'auto', pt: 0.75, alignItems: 'center' }}>
-          {exporting && <CircularProgress size={18} thickness={5} />}
-          <Button
-            variant="contained"
-            color="inherit"
-            disabled={!exportEnabled || exporting}
-            startIcon={<GridOnOutlinedIcon sx={{ fontSize: 18 }} />}
-            onClick={() => void runExport('csv')}
-            sx={{
-              flex: 1,
-              textTransform: 'none',
-              fontWeight: 600,
-              borderRadius: 2,
-              py: 1,
-              bgcolor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.06)',
-              border: '1px solid',
-              borderColor: 'divider',
-              boxShadow: 'none',
-              '&.Mui-disabled': { opacity: 0.45 },
-            }}
-          >
-            {defaultFormat === 'csv' ? 'CSV · default' : 'CSV'}
-          </Button>
-          <Button
-            variant="contained"
-            color="primary"
-            disabled={!exportEnabled || exporting}
-            startIcon={<TableViewOutlinedIcon sx={{ fontSize: 18 }} />}
-            onClick={() => void runExport('xlsx')}
-            sx={{
-              flex: 1,
-              textTransform: 'none',
-              fontWeight: 600,
-              borderRadius: 2,
-              py: 1,
-              boxShadow: isDark ? '0 6px 20px rgba(59,130,246,0.22)' : '0 6px 16px rgba(59,130,246,0.18)',
-              '&.Mui-disabled': { opacity: 0.45, boxShadow: 'none' },
-            }}
-          >
-            {defaultFormat === 'xlsx' ? 'Excel · default' : 'Excel'}
-          </Button>
-        </Stack>
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 'auto', pt: 0.25 }}>
+        {exporting && <CircularProgress size={18} thickness={5} />}
+        <Button
+          variant="outlined"
+          color="inherit"
+          disabled={!exportEnabled || exporting}
+          onClick={() => void runExport('csv')}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            height: 40,
+            fontSize: '12px',
+            fontWeight: 600,
+            borderRadius: 0.5,
+            boxShadow: 'none',
+            textTransform: 'none',
+            borderColor: border,
+            color: 'text.primary',
+            bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'transparent',
+            '&:hover': {
+              bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.04)',
+              borderColor: border,
+            },
+            '&.Mui-disabled': { opacity: 0.45 },
+          }}
+        >
+          {defaultFormat === 'csv' ? 'CSV - default' : 'CSV'}
+        </Button>
+        <Button
+          variant="outlined"
+          color="inherit"
+          disabled={!exportEnabled || exporting}
+          onClick={() => void runExport('xlsx')}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            height: 40,
+            fontSize: '12px',
+            fontWeight: 600,
+            borderRadius: 0.5,
+            boxShadow: 'none',
+            textTransform: 'none',
+            borderColor: border,
+            color: 'text.primary',
+            bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'transparent',
+            '&:hover': {
+              bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.04)',
+              borderColor: border,
+            },
+            '&.Mui-disabled': { opacity: 0.45 },
+          }}
+        >
+          {defaultFormat === 'xlsx' ? 'Excel - default' : 'Excel'}
+        </Button>
       </Box>
     </Box>
   )
