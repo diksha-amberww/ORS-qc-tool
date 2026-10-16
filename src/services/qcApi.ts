@@ -4,10 +4,12 @@ import type {
   QcBatchSessionResponse,
   QcStartBatchRequest,
   QcStartBatchResponse,
+  QcClearUploadResponse,
   QcValidateRequest,
   QcValidateResponse,
 } from '../types/qcUpload'
 import {
+  clearUploadInProcess,
   getBatchSessionInProcess,
   pauseBatchInProcess,
   resumeBatchInProcess,
@@ -18,6 +20,14 @@ import {
 
 function qcBridge() {
   return typeof window !== 'undefined' ? window.electronAPI?.qc : undefined
+}
+
+export async function clearQcUpload(): Promise<QcClearUploadResponse> {
+  const bridge = qcBridge()
+  if (bridge?.clearUpload) {
+    return bridge.clearUpload()
+  }
+  return clearUploadInProcess()
 }
 
 export async function validateUpload(request: QcValidateRequest): Promise<QcValidateResponse> {

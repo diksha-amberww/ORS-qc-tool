@@ -26,10 +26,10 @@ export function ExportVendorIdentity() {
       <Box sx={{ px: 1, textAlign: 'center', minWidth: 0, width: '100%' }}>
         <Typography
           sx={{
-            fontSize: { xs: '16px', sm: '18px' },
-            fontWeight: 700,
-            lineHeight: 1.3,
-            letterSpacing: '-0.01em',
+            fontSize: { xs: '15px', sm: '17px' },
+            fontWeight: 800,
+            lineHeight: 1.25,
+            letterSpacing: '-0.02em',
             color: 'text.primary',
             wordBreak: 'break-word',
           }}

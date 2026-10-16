@@ -43,11 +43,13 @@ import {
   buildSamplePaste,
   type InputRow,
 } from '../utils/inputParse'
-import { validateUpload, startQcBatch } from '../services/qcApi'
+import { clearQcUpload, validateUpload, startQcBatch } from '../services/qcApi'
+import { useBatchDemo } from '../context/BatchDemoContext'
 import { QC_UPLOAD_MAX_BYTES } from '../services/qc/qcUploadValidation'
 import { QC_VALIDATE_PREVIEW_ROWS } from '../types/qcUpload'
 import type { StartQcPayload } from '../context/BatchDemoContext'
 import { fontFamilyMono } from '../theme/typography'
+import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
 
 /**
  * Fixed character width per column. Shared by the header table and the paste
@@ -413,6 +415,12 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   const [isStartingQc, setIsStartingQc] = useState(false)
   const validateGenRef = useRef(0)
   const { showToast } = useToast()
+  const { reset: resetBatchWorkspace } = useBatchDemo()
+  const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
+  const cleanButtonSx = useMemo(
+    () => cleanActionButtonSx(cleanButtonActive, uploadToolbarBtnSx),
+    [cleanButtonActive],
+  )
 
   const draftIdSet = useMemo(() => new Set(draftIds), [draftIds])
 
@@ -481,25 +489,41 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     })
   }, [])
 
-  const handleReset = () => {
-    if (isValidating || isStartingQc) return
+  const clearUploadData = useCallback(async () => {
     validateGenRef.current += 1
     setIsValidating(false)
-    setDraftIds([])
-    setSavedIds([])
-    setMode('paste')
     pasteTextRef.current = ''
     setPasteDefault('')
     setPasteResetKey((k) => k + 1)
     setValidatedPreview(null)
     setValidationSessionId(null)
     setErrors([])
-    setPreviewEpoch(0)
+    setPreviewEpoch((e) => e + 1)
     setFileName(null)
     setFileSize(null)
     fileTextRef.current = ''
     clearFileInput()
-    showToast('Upload section reset', 'info')
+    await clearQcUpload()
+    await resetBatchWorkspace()
+  }, [clearFileInput, resetBatchWorkspace])
+
+  const handleClean = () => {
+    if (busy) return
+    pulseCleanButton()
+    void clearUploadData().then(() => {
+      showToast('Upload data cleared — export batch reset', 'info')
+    })
+  }
+
+  const handleReset = () => {
+    if (isValidating || isStartingQc) return
+    setDraftIds([])
+    setSavedIds([])
+    setMode('paste')
+    setPreviewEpoch(0)
+    void clearUploadData().then(() => {
+      showToast('Upload section reset', 'info')
+    })
   }
 
   const handleSaveFields = () => {
@@ -690,16 +714,13 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         onSave={handleSaveFields}
       />
 
-      <RadioGroup
-        row
-        value={mode}
-        onChange={handleModeChange}
+      <Box
         sx={{
           display: 'flex',
           flexWrap: 'wrap',
+          alignItems: 'center',
           gap: 1.25,
           p: 1.25,
-          m: 0,
           borderRadius: 2,
           border: '1px solid',
           borderColor: 'divider',
@@ -707,43 +728,59 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
             theme.palette.mode === 'dark' ? 'rgba(0,0,0,0.16)' : 'rgba(15,23,42,0.025)',
         }}
       >
-        {(
-          [
-            { value: 'paste', label: 'Text paste' },
-            { value: 'file', label: 'File upload' },
-          ] as const
-        ).map((option) => {
-          const selected = mode === option.value
-          return (
-            <FormControlLabel
-              key={option.value}
-              value={option.value}
-              control={<Radio size="small" sx={{ p: 0.35 }} />}
-              label={
-                <Typography sx={{ fontSize: '12.5px', fontWeight: selected ? 600 : 500 }}>
-                  {option.label}
-                </Typography>
-              }
-              sx={{
-                m: 0,
-                mr: 0,
-                px: 1.35,
-                py: 0.65,
-                borderRadius: 2,
-                border: '1px solid',
-                borderColor: selected ? 'primary.main' : 'divider',
-                bgcolor: selected
-                  ? (theme) =>
-                      theme.palette.mode === 'dark'
-                        ? 'rgba(59,130,246,0.12)'
-                        : 'rgba(59,130,246,0.08)'
-                  : 'transparent',
-                gap: 0.5,
-              }}
-            />
-          )
-        })}
-      </RadioGroup>
+        <RadioGroup
+          row
+          value={mode}
+          onChange={handleModeChange}
+          sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, m: 0, flex: 1, minWidth: 0 }}
+        >
+          {(
+            [
+              { value: 'paste', label: 'Text paste' },
+              { value: 'file', label: 'File upload' },
+            ] as const
+          ).map((option) => {
+            const selected = mode === option.value
+            return (
+              <FormControlLabel
+                key={option.value}
+                value={option.value}
+                control={<Radio size="small" sx={{ p: 0.35 }} />}
+                label={
+                  <Typography sx={{ fontSize: '12.5px', fontWeight: selected ? 600 : 500 }}>
+                    {option.label}
+                  </Typography>
+                }
+                sx={{
+                  m: 0,
+                  mr: 0,
+                  px: 1.35,
+                  py: 0.65,
+                  borderRadius: 2,
+                  border: '1px solid',
+                  borderColor: selected ? 'primary.main' : 'divider',
+                  bgcolor: selected
+                    ? (theme) =>
+                        theme.palette.mode === 'dark'
+                          ? 'rgba(59,130,246,0.12)'
+                          : 'rgba(59,130,246,0.08)'
+                    : 'transparent',
+                  gap: 0.5,
+                }}
+              />
+            )
+          })}
+        </RadioGroup>
+        <Button
+          variant="outlined"
+          color="primary"
+          onClick={handleClean}
+          disabled={busy}
+          sx={cleanButtonSx}
+        >
+          Clean
+        </Button>
+      </Box>
 
       {/* Keep paste input mounted across mode switches so the full dataset is never discarded. */}
       <Paper

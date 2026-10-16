@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import {
+  clearBatchSessions,
   createBatchSession,
   getBatchSession,
   markBatchPaused,
@@ -12,6 +13,11 @@ import { QC_VALIDATE_PREVIEW_ROWS, runUploadValidation } from './qcUploadValidat
 import { processQcRow } from './qc/processQcRow.mjs'
 
 export function registerQcIpc() {
+  ipcMain.handle('qc:clearUpload', async () => {
+    clearBatchSessions()
+    return { ok: true }
+  })
+
   ipcMain.handle('qc:validateUpload', async (_event, request) => {
     if (!request || typeof request !== 'object') {
       return { ok: false, errors: ['Invalid validation request'] }

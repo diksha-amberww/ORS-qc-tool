@@ -16,6 +16,7 @@ import type {
   QcBatchSessionResponse,
   QcStartBatchRequest,
   QcStartBatchResponse,
+  QcClearUploadResponse,
   QcValidateRequest,
   QcValidateResponse,
 } from './types/qcUpload'
@@ -44,6 +45,7 @@ export type QcProcessRowRequest = {
 }
 
 export interface ElectronQcBridge {
+  clearUpload: () => Promise<QcClearUploadResponse>
   validateUpload: (request: QcValidateRequest) => Promise<QcValidateResponse>
   startBatch: (payload: QcStartBatchRequest) => Promise<QcStartBatchResponse>
   pauseBatch: (payload: QcBatchControlRequest) => Promise<QcBatchControlResponse>

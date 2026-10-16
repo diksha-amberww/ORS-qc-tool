@@ -43,7 +43,9 @@ import {
   type SandboxTerminalLine,
 } from '../data/sandboxQc'
 import { VENDOR_INTEGRATION_ID } from '../config/vendorIntegration'
+import { useBatchDemo } from '../context/BatchDemoContext'
 import { listingQcPayloadToSandboxQcResult } from '../services/qc/listingQcMapper'
+import { clearQcUpload } from '../services/qcApi'
 import { formatUsd } from '../utils/aiPricing'
 import { getLogCategoryTone } from '../utils/logCategoryStyles'
 import {
@@ -51,6 +53,7 @@ import {
   buildSandboxValuesPlaceholder,
   parseSandboxValuesOnly,
 } from '../utils/sandboxParse'
+import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
 
 const COLUMN_WIDTH_CH = 14
 
@@ -220,6 +223,19 @@ const TerminalLineRow = memo(function TerminalLineRow({
 
 export function SandboxPage() {
   const { showToast } = useToast()
+  const { reset: resetBatchWorkspace } = useBatchDemo()
+  const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
+  const cleanButtonSx = useMemo(
+    () =>
+      cleanActionButtonSx(cleanButtonActive, {
+        height: 28,
+        fontSize: '11px',
+        borderRadius: 0.5,
+        minWidth: 0,
+        px: 1.1,
+      }),
+    [cleanButtonActive],
+  )
   const { recordUsage } = useAiUsage()
   const { appendLog } = useLogs()
   const { settings } = useSettings()
@@ -419,7 +435,7 @@ export function SandboxPage() {
     timersRef.current.push(doneTimer)
   }
 
-  const handleClear = () => {
+  const resetSandboxRunUi = useCallback(() => {
     clearTimers()
     runGenRef.current += 1
     setRunning(false)
@@ -427,6 +443,26 @@ export function SandboxPage() {
     setQcResult(null)
     setShowResults(false)
     setErrors([])
+  }, [clearTimers])
+
+  const clearSandboxData = useCallback(async () => {
+    resetSandboxRunUi()
+    pasteTextRef.current = ''
+    setPasteDefault('')
+    setPasteResetKey((k) => k + 1)
+    await clearQcUpload()
+    await resetBatchWorkspace()
+  }, [resetSandboxRunUi, resetBatchWorkspace])
+
+  const handleClean = () => {
+    pulseCleanButton()
+    void clearSandboxData().then(() => {
+      showToast('Sandbox data cleared — export batch reset', 'info')
+    })
+  }
+
+  const handleClear = () => {
+    resetSandboxRunUi()
   }
 
   const placeholder =
@@ -595,9 +631,20 @@ export function SandboxPage() {
             <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.05em' }}>
               SKU INPUT
             </Typography>
-            <Typography sx={{ fontSize: '10px', fontWeight: 700, color: 'text.secondary', letterSpacing: '0.04em' }}>
-              1 ROW · VALUES ONLY
-            </Typography>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <Typography sx={{ fontSize: '10px', fontWeight: 700, color: 'text.secondary', letterSpacing: '0.04em' }}>
+                1 ROW · VALUES ONLY
+              </Typography>
+              <Button
+                variant="outlined"
+                color="primary"
+                size="small"
+                onClick={handleClean}
+                sx={cleanButtonSx}
+              >
+                Clean
+              </Button>
+            </Box>
           </Box>
 
           <Box

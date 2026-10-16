@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     resumeBatch: (payload) => ipcRenderer.invoke('qc:resumeBatch', payload),
     stopBatch: (payload) => ipcRenderer.invoke('qc:stopBatch', payload),
     getSession: (payload) => ipcRenderer.invoke('qc:getSession', payload),
+    clearUpload: () => ipcRenderer.invoke('qc:clearUpload'),
     exportBatch: (request) => ipcRenderer.invoke('qc:exportBatch', request),
     processRow: (payload) => ipcRenderer.invoke('qc:processRow', payload),
   },

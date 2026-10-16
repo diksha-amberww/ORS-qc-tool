@@ -23,12 +23,11 @@ function readDefaultExportFormat(): 'csv' | 'xlsx' {
 
 type ExportScope = 'partial' | 'full'
 
-const FILTER_OPTIONS: { key: ExportVerdictFilter; label: string }[] = [
+const PRIMARY_FILTERS: { key: ExportVerdictFilter; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'pass', label: 'Pass' },
   { key: 'fail', label: 'Fail' },
   { key: 'manual', label: 'Manual' },
-  { key: 'exceptions', label: 'Exceptions' },
 ]
 
 type ExportBatchPanelProps = {
@@ -39,6 +38,65 @@ type ExportBatchPanelProps = {
   vendorDisplayName?: string
   exportEnabled: boolean
   exportScope: ExportScope
+}
+
+function filterButtonSx(selected: boolean, isDark: boolean, border: string) {
+  return {
+    minHeight: 28,
+    px: 1.1,
+    py: 0.35,
+    fontSize: '11px',
+    fontWeight: selected ? 700 : 600,
+    lineHeight: 1.2,
+    borderRadius: 0.5,
+    border: '1px solid',
+    borderColor: selected ? 'primary.main' : border,
+    color: selected ? 'primary.main' : 'text.secondary',
+    bgcolor: selected
+      ? isDark
+        ? 'rgba(59,130,246,0.14)'
+        : 'rgba(59,130,246,0.08)'
+      : 'transparent',
+    boxShadow: 'none',
+    textTransform: 'none' as const,
+    transition: 'background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease',
+    '&:hover': {
+      borderColor: selected ? 'primary.main' : border,
+      bgcolor: selected
+        ? isDark
+          ? 'rgba(59,130,246,0.2)'
+          : 'rgba(59,130,246,0.12)'
+        : isDark
+          ? 'rgba(255,255,255,0.04)'
+          : 'rgba(15,23,42,0.04)',
+    },
+  }
+}
+
+function exportActionBtnSx(isDark: boolean, border: string) {
+  return {
+    flex: 1,
+    minWidth: 0,
+    height: 40,
+    fontSize: '12px',
+    fontWeight: 600,
+    borderRadius: 0.5,
+    boxShadow: 'none',
+    textTransform: 'none' as const,
+    borderColor: border,
+    color: 'text.primary',
+    bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'transparent',
+    '&:hover': {
+      bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.04)',
+      borderColor: border,
+    },
+    '&:active': {
+      borderColor: 'primary.main',
+      color: 'primary.main',
+      bgcolor: isDark ? 'rgba(59,130,246,0.14)' : 'rgba(59,130,246,0.08)',
+    },
+    '&.Mui-disabled': { opacity: 0.45 },
+  }
 }
 
 export function ExportBatchPanel({
@@ -115,8 +173,6 @@ export function ExportBatchPanel({
   )
 
   const border = isDark ? '#2a2a2a' : 'rgba(15,23,42,0.12)'
-  const selectedBg = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(24,24,27,0.08)'
-  const selectedBorder = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(24,24,27,0.18)'
 
   return (
     <Box
@@ -138,7 +194,7 @@ export function ExportBatchPanel({
           sx={{
             fontSize: '11px',
             fontWeight: 700,
-            letterSpacing: '0.04em',
+            letterSpacing: '0.06em',
             color: 'text.secondary',
             textTransform: 'uppercase',
           }}
@@ -158,39 +214,33 @@ export function ExportBatchPanel({
         </Typography>
       </Box>
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-        {FILTER_OPTIONS.map((option) => {
-          const selected = filter === option.key
-          return (
-            <Button
-              key={option.key}
-              variant="outlined"
-              color="inherit"
-              onClick={() => setFilter(option.key)}
-              sx={{
-                minHeight: 28,
-                px: 1.1,
-                py: 0.35,
-                fontSize: '11px',
-                fontWeight: 600,
-                lineHeight: 1.2,
-                borderRadius: 0.5,
-                border: '1px solid',
-                borderColor: selected ? selectedBorder : border,
-                color: selected ? 'text.primary' : 'text.secondary',
-                bgcolor: selected ? selectedBg : 'transparent',
-                boxShadow: 'none',
-                textTransform: 'none',
-                '&:hover': {
-                  bgcolor: selected ? selectedBg : isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.04)',
-                  borderColor: selected ? selectedBorder : border,
-                },
-              }}
-            >
-              {option.label} ({counts[option.key]})
-            </Button>
-          )
-        })}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+          {PRIMARY_FILTERS.map((option) => {
+            const selected = filter === option.key
+            return (
+              <Button
+                key={option.key}
+                variant="outlined"
+                color="inherit"
+                onClick={() => setFilter(option.key)}
+                sx={filterButtonSx(selected, isDark, border)}
+              >
+                {option.label} ({counts[option.key]})
+              </Button>
+            )
+          })}
+        </Box>
+        <Box>
+          <Button
+            variant="outlined"
+            color="inherit"
+            onClick={() => setFilter('exceptions')}
+            sx={filterButtonSx(filter === 'exceptions', isDark, border)}
+          >
+            Exceptions ({counts.exceptions})
+          </Button>
+        </Box>
       </Box>
 
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 'auto', pt: 0.25 }}>
@@ -200,24 +250,7 @@ export function ExportBatchPanel({
           color="inherit"
           disabled={!exportEnabled || exporting}
           onClick={() => void runExport('csv')}
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            height: 40,
-            fontSize: '12px',
-            fontWeight: 600,
-            borderRadius: 0.5,
-            boxShadow: 'none',
-            textTransform: 'none',
-            borderColor: border,
-            color: 'text.primary',
-            bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'transparent',
-            '&:hover': {
-              bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.04)',
-              borderColor: border,
-            },
-            '&.Mui-disabled': { opacity: 0.45 },
-          }}
+          sx={exportActionBtnSx(isDark, border)}
         >
           {defaultFormat === 'csv' ? 'CSV - default' : 'CSV'}
         </Button>
@@ -226,24 +259,7 @@ export function ExportBatchPanel({
           color="inherit"
           disabled={!exportEnabled || exporting}
           onClick={() => void runExport('xlsx')}
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            height: 40,
-            fontSize: '12px',
-            fontWeight: 600,
-            borderRadius: 0.5,
-            boxShadow: 'none',
-            textTransform: 'none',
-            borderColor: border,
-            color: 'text.primary',
-            bgcolor: isDark ? 'rgba(255,255,255,0.04)' : 'transparent',
-            '&:hover': {
-              bgcolor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.04)',
-              borderColor: border,
-            },
-            '&.Mui-disabled': { opacity: 0.45 },
-          }}
+          sx={exportActionBtnSx(isDark, border)}
         >
           {defaultFormat === 'xlsx' ? 'Excel - default' : 'Excel'}
         </Button>

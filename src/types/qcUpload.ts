@@ -56,3 +56,5 @@ export type QcBatchSessionResponse =
       state: QcBatchSessionState
     }
   | { ok: false; error: string }
+
+export type QcClearUploadResponse = { ok: true }

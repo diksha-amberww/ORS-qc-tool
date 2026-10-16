@@ -56,4 +56,8 @@ export function markBatchDone(sessionId) {
   }
 }
 
+export function clearBatchSessions() {
+  sessions.clear()
+}
+
 export { newSessionId }

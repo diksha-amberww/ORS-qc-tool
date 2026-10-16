@@ -7,6 +7,7 @@ import {
   type QcBatchSessionResponse,
   type QcStartBatchRequest,
   type QcStartBatchResponse,
+  type QcClearUploadResponse,
   type QcValidateRequest,
   type QcValidateResponse,
 } from '../../types/qcUpload'
@@ -22,6 +23,7 @@ import {
   markBatchResumed,
   markBatchRunning,
   markBatchStopped,
+  clearBatchSessions,
 } from './qcBatchSession'
 import { runUploadValidation } from './qcUploadValidation'
 import { sandboxQcResultToQcResult } from './sandboxToQcResult'
@@ -99,6 +101,11 @@ export function stopBatchInProcess(request: QcBatchControlRequest): QcBatchContr
     return { ok: false, error: 'QC can only be stopped while running or paused.' }
   }
   return { ok: true, sessionId: session.sessionId, state: session.state }
+}
+
+export function clearUploadInProcess(): QcClearUploadResponse {
+  clearBatchSessions()
+  return { ok: true }
 }
 
 export function getBatchSessionInProcess(sessionId: string): QcBatchSessionResponse {
