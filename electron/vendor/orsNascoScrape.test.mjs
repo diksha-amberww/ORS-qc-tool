@@ -24,6 +24,7 @@ test('parses the saved 593-13904 product page', () => {
   assert.equal(result.extract.modelNumber, '13904')
   assert.equal(result.extract.rawAttributes.manufacturerPartNumber, '13904')
   assert.equal(result.extract.upc, '00039404111258')
+  assert.equal(result.extract.rawAttributes.rawUpc, '00039404111258')
   assert.equal(result.extract.packSize, '')
   assert.equal(result.extract.rawAttributes.packNeedsReview, true)
   assert.equal(result.extract.rawAttributes.standardPack, '')
@@ -93,6 +94,18 @@ test('builds Standard Pack from the price payload the page uses', () => {
   assert.equal(result.extract.rawAttributes.pack_unit, 'BIT')
   assert.equal(result.extract.rawAttributes.per_unit, 'BIT')
   assert.equal(result.extract.rawAttributes.standardPack, '1 BIT / BIT')
+})
+
+test('uses the UPC CODE label when it is digits and otherwise keeps upcCode', () => {
+  const withLabel = fixture.replace(
+    /(<span class="cv-attribute__label">UPC CODE<\/span>\s*<span class="cv-attribute__value">)[\s\S]*?(<\/span>)/,
+    '$1029892017880$2',
+  )
+  const labeled = parseOrsNascoProductHtml(withLabel, '593-13904')
+  assert.equal(labeled.ok, true)
+  if (!labeled.ok) return
+  assert.equal(labeled.extract.upc, '029892017880')
+  assert.equal(labeled.extract.rawAttributes.rawUpc, '00039404111258')
 })
 
 test('parses Standard Pack formats without guessing', () => {

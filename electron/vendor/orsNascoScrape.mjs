@@ -60,6 +60,14 @@ export function parseStandardPack(raw) {
   }
 }
 
+function visibleUpcFromHtml(html) {
+  const match = html.match(
+    /UPC CODE<\/span>\s*<span class="cv-attribute__value">([\s\S]*?)<\/span>/i,
+  )
+  if (!match) return ''
+  return decodeHtml(match[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, '')
+}
+
 function standardPackFromHtml(html) {
   const match = html.match(/<span[^>]*class="[^"]*\bcp-standardpack\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i)
   if (!match) return ''
@@ -148,6 +156,9 @@ export function parseOrsNascoProductHtml(html, requestedSku, price) {
   const unitPrice = Number(product.unitPrice)
   const priceUsd = Number.isFinite(unitPrice) ? unitPrice : null
   const description = stripTags(product.description)
+  const rawUpc = clean(product.upcCode)
+  const visibleUpc = visibleUpcFromHtml(html)
+  const upc = /^\d+$/.test(visibleUpc) ? visibleUpc : rawUpc
   const renderedPack = standardPackFromHtml(html)
   const pack = parseStandardPack(renderedPack || standardPackTextFromPrice(price))
 
@@ -161,7 +172,7 @@ export function parseOrsNascoProductHtml(html, requestedSku, price) {
       line: '',
       modelNumber: manufacturerPartNumber,
       packSize: pack.packSize,
-      upc: clean(product.upcCode),
+      upc,
       imageUrl,
       pageUrl: orsNascoProductUrl(code),
       rawAttributes: {
@@ -174,6 +185,7 @@ export function parseOrsNascoProductHtml(html, requestedSku, price) {
         specifications: Object.entries(specifications)
           .map(([name, value]) => `${name}: ${value}`)
           .join('; '),
+        rawUpc,
         standardPack: pack.standardPack,
         pack_unit: pack.pack_unit,
         per_unit: pack.per_unit,
