@@ -42,7 +42,24 @@ function encryptSecret(plain) {
     throw new Error('OS secure storage is not available on this machine.')
   }
   const encrypted = safeStorage.encryptString(plain)
-  return `${ENC_PREFIX}${encrypted.toString('base64')}`
+  const stored = `${ENC_PREFIX}${encrypted.toString('base64')}`
+  const roundTrip = decryptSecret(stored)
+  if (roundTrip !== plain) {
+    throw new Error('OS secure storage could not lock this value. It was not saved.')
+  }
+  return stored
+}
+
+/** Thrown when a stored secret cannot be unlocked with the current OS key. */
+export class CredentialDecryptError extends Error {
+  /**
+   * @param {string} key
+   */
+  constructor(key) {
+    super(`Saved ${key} can no longer be read. Enter it again, then save.`)
+    this.name = 'CredentialDecryptError'
+    this.key = key
+  }
 }
 
 function decryptSecret(stored) {
@@ -53,7 +70,12 @@ function decryptSecret(stored) {
     throw new Error('OS secure storage is not available on this machine.')
   }
   const buf = Buffer.from(stored.slice(ENC_PREFIX.length), 'base64')
-  return safeStorage.decryptString(buf)
+  if (buf.length === 0) return null
+  try {
+    return safeStorage.decryptString(buf)
+  } catch {
+    return null
+  }
 }
 
 function isSecretStored(value) {
@@ -86,7 +108,15 @@ export async function getFieldStatus(envKeys) {
   const status = {}
   for (const key of envKeys) {
     const raw = map.get(key)
-    status[key] = { configured: Boolean(raw && String(raw).length > 0) }
+    if (!raw || String(raw).length === 0) {
+      status[key] = { configured: false }
+      continue
+    }
+    if (isSecretStored(String(raw))) {
+      status[key] = { configured: decryptSecret(String(raw)) != null }
+      continue
+    }
+    status[key] = { configured: true }
   }
   return status
 }
@@ -113,19 +143,33 @@ export async function saveCredentialFields(updates, secretKeys) {
 
 /**
  * @param {string[]} keys
- * @returns {Promise<Record<string, string>>}
+ * @param {{ tolerateUnreadable?: boolean }} [options]
+ * Unreadable secrets are omitted. With tolerateUnreadable, they are listed instead of throwing.
+ * @returns {Promise<Record<string, string> | { values: Record<string, string>, unreadableKeys: string[] }>}
  */
-export async function getDecryptedValues(keys) {
+export async function getDecryptedValues(keys, options = {}) {
   const map = await readMap()
   const out = {}
+  const unreadableKeys = []
   for (const key of keys) {
     const raw = map.get(key)
     if (!raw) continue
     if (isSecretStored(raw)) {
-      out[key] = decryptSecret(raw)
+      const plain = decryptSecret(raw)
+      if (plain == null) {
+        if (options.tolerateUnreadable) {
+          unreadableKeys.push(key)
+          continue
+        }
+        throw new CredentialDecryptError(key)
+      }
+      out[key] = plain
     } else {
       out[key] = raw
     }
+  }
+  if (options.tolerateUnreadable) {
+    return { values: out, unreadableKeys }
   }
   return out
 }

@@ -19,6 +19,11 @@ export interface CredentialFieldDef {
   required?: boolean
   /** When true, value is encrypted at rest in Electron. */
   secret?: boolean
+  /**
+   * When true, the field is omitted from Credentials UI forms but remains in the
+   * manifest for storage keys, backend reads, and existing saved values.
+   */
+  uiHidden?: boolean
 }
 
 export interface CredentialGroupDef {

@@ -5,7 +5,9 @@ export type VendorLoginRequest = {
   batchLabel?: string
 }
 
-export type VendorLoginResult = { ok: true } | { ok: false; error: string }
+export type VendorLoginResult =
+  | { ok: true; skipped?: boolean; log?: string[] }
+  | { ok: false; error: string; stopped?: boolean; log?: string[] }
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {

@@ -38,6 +38,7 @@ export async function fetchLwaAccessToken(creds) {
     }
     return {
       ok: false,
+      status: res.status,
       error: detail
         ? `Amazon LWA authentication failed: ${detail}`
         : 'Amazon LWA authentication failed. Check SP-API credentials.',

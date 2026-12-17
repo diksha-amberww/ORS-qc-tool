@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Alert, Box, Button, CircularProgress, Paper, Typography } from '@mui/material'
 import { PageFrame } from '../components/layout/PageFrame'
 import { CredentialGroupCard } from '../components/credentials/CredentialGroupCard'
-import { CREDENTIAL_GROUPS, resolveCredentialSections } from '../config/credentialManifest'
+import {
+  CREDENTIAL_GROUPS,
+  groupUiFields,
+  resolveCredentialSections,
+} from '../config/credentialManifest'
 import { useLogs } from '../context/LogsContext'
 import {
   fetchCredentialDisplayValues,
@@ -79,7 +83,7 @@ export function CredentialsPage() {
     if (!group) return
     setDrafts((prev) => {
       const next = { ...prev[groupId] }
-      for (const field of group.fields) {
+      for (const field of groupUiFields(group)) {
         if (field.secret || field.kind === 'secret' || field.kind === 'password') {
           next[field.storageKey] = ''
         }
@@ -88,10 +92,57 @@ export function CredentialsPage() {
     })
   }, [])
 
+  const applySavedGroup = useCallback((groupId: string, values: Record<string, string>) => {
+    const group = CREDENTIAL_GROUPS.find((g) => g.id === groupId)
+    if (!group) return
+    setStatus((prev) => {
+      if (!prev) return prev
+      const groupStatus = { ...(prev.groups[groupId] ?? {}) }
+      for (const field of group.fields) {
+        const value = values[field.storageKey]
+        if (value === undefined || value.trim() === '') continue
+        groupStatus[field.storageKey] = { configured: true }
+      }
+      return { ...prev, groups: { ...prev.groups, [groupId]: groupStatus } }
+    })
+    setDrafts((prev) => {
+      const next = { ...(prev[groupId] ?? {}) }
+      for (const field of groupUiFields(group)) {
+        const value = values[field.storageKey]
+        if (field.secret || field.kind === 'secret' || field.kind === 'password') {
+          if (value !== undefined && value.trim() !== '') next[field.storageKey] = ''
+        } else if (value !== undefined && value.trim() !== '') {
+          next[field.storageKey] = value
+        }
+      }
+      return { ...prev, [groupId]: next }
+    })
+  }, [])
+
+  const applyClearedGroup = useCallback((groupId: string) => {
+    const group = CREDENTIAL_GROUPS.find((g) => g.id === groupId)
+    if (!group) return
+    setStatus((prev) => {
+      if (!prev) return prev
+      const groupStatus = { ...(prev.groups[groupId] ?? {}) }
+      for (const field of groupUiFields(group)) {
+        groupStatus[field.storageKey] = { configured: false }
+      }
+      return { ...prev, groups: { ...prev.groups, [groupId]: groupStatus } }
+    })
+    setDrafts((prev) => {
+      const next = { ...(prev[groupId] ?? {}) }
+      for (const field of groupUiFields(group)) {
+        next[field.storageKey] = ''
+      }
+      return { ...prev, [groupId]: next }
+    })
+  }, [])
+
   const saveAllCandidates = useMemo(() => {
     return CREDENTIAL_GROUPS.map((group) => {
       const values = drafts[group.id] ?? {}
-      const hasValues = group.fields.some((f) => (values[f.storageKey] ?? '').trim().length > 0)
+      const hasValues = groupUiFields(group).some((f) => (values[f.storageKey] ?? '').trim().length > 0)
       return hasValues ? { groupId: group.id, values } : null
     }).filter((item): item is { groupId: string; values: Record<string, string> } => item !== null)
   }, [drafts])
@@ -105,7 +156,8 @@ export function CredentialsPage() {
     try {
       const result = await saveAllCredentials(saveAllCandidates)
       for (const groupId of result.savedGroupIds) {
-        clearGroupSecretDrafts(groupId)
+        const saved = saveAllCandidates.find((item) => item.groupId === groupId)
+        if (saved) applySavedGroup(groupId, saved.values)
       }
       if (result.savedGroupIds.length > 0) {
         showToast(`Saved ${result.savedGroupIds.length} credential section(s).`, 'success')
@@ -117,7 +169,6 @@ export function CredentialsPage() {
           log('Bulk save failed', `${err.groupId}: ${err.error}`)
         }
       }
-      await refresh()
     } finally {
       setSavingAll(false)
     }
@@ -178,7 +229,8 @@ export function CredentialsPage() {
                 draft={drafts[row.group.id] ?? {}}
                 onDraftChange={(key, value) => setDraftField(row.group.id, key, value)}
                 onDraftClearSecrets={() => clearGroupSecretDrafts(row.group.id)}
-                onRefresh={refresh}
+                onSaved={(values) => applySavedGroup(row.group.id, values)}
+                onCleared={() => applyClearedGroup(row.group.id)}
                 onToast={(message, type) => showToast(message, type)}
                 onLog={log}
                 embeddedInSection

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -16,11 +16,20 @@ import { ConfirmDialog } from '../confirm'
 import {
   groupHasAnyConfigured,
   groupHasRequiredValues,
+  groupUiFields,
   isFieldSecret,
   isGroupFullyConfigured,
 } from '../../config/credentialManifest'
 import type { CredentialFieldStatus, CredentialGroupDef } from '../../types/credentials'
-import { clearCredentials, saveCredentials, testCredentials } from '../../services/credentialsApi'
+import {
+  clearCredentials,
+  saveCredentials,
+  stopVendorCredentialLogin,
+  subscribeCredentialTestLogs,
+  testCredentials,
+} from '../../services/credentialsApi'
+import { subscribeVendorLoginLogs } from '../../services/vendorSession/vendorSessionApi'
+import { useSettings } from '../../context/SettingsContext'
 import { fontFamilyMono } from '../../theme/typography'
 
 const MASK = '••••••••'
@@ -42,7 +51,8 @@ type Props = {
   draft: Record<string, string>
   onDraftChange: (storageKey: string, value: string) => void
   onDraftClearSecrets: () => void
-  onRefresh: () => void
+  onSaved: (values: Record<string, string>) => void
+  onCleared: () => void
   onToast: (message: string, type: 'success' | 'error' | 'info') => void
   onLog: (message: string, detail?: string) => void
   /** When true, section title is rendered by the parent Credentials page. */
@@ -55,11 +65,15 @@ export function CredentialGroupCard({
   draft,
   onDraftChange,
   onDraftClearSecrets,
-  onRefresh,
+  onSaved,
+  onCleared,
   onToast,
   onLog,
   embeddedInSection = false,
 }: Props) {
+  const { settings } = useSettings()
+  const testRunIdRef = useRef(0)
+  const testingRef = useRef(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -91,10 +105,34 @@ export function CredentialGroupCard({
   const statusColor = fullyConfigured ? 'success' : anyConfigured ? 'info' : 'default'
 
   const canTest = fullyConfigured
+  const isVendorLoginTest = group.testHandler === 'portal_reachability'
+  const isLiveCredentialTest =
+    group.testHandler === 'amazon_sp_api' || group.testHandler === 'anthropic_api'
+
+  useEffect(() => {
+    if (!isVendorLoginTest) return undefined
+    return subscribeVendorLoginLogs((line) => {
+      if (!testingRef.current) return
+      setTestLog((prev) => [...prev, line])
+      onLog(line)
+    })
+  }, [isVendorLoginTest, onLog])
+
+  useEffect(() => {
+    if (!isLiveCredentialTest) return undefined
+    return subscribeCredentialTestLogs((event) => {
+      if (event.groupId !== group.id) return
+      if (!testingRef.current) return
+      setTestLog((prev) => [...prev, event.line])
+      onLog(event.line)
+    })
+  }, [group.id, isLiveCredentialTest, onLog])
+
+  const uiFields = useMemo(() => groupUiFields(group), [group])
 
   const hasDraftValues = useMemo(
-    () => group.fields.some((f) => (draft[f.storageKey] ?? '').trim().length > 0),
-    [group, draft],
+    () => uiFields.some((f) => (draft[f.storageKey] ?? '').trim().length > 0),
+    [uiFields, draft],
   )
 
   const hasRequiredForSave = useMemo(
@@ -121,36 +159,66 @@ export function CredentialGroupCard({
         onLog(`Save failed for ${group.name}`, result.error)
         return
       }
+      onSaved(draft)
       onDraftClearSecrets()
       setEditingSecrets({})
       setVisibleValues({})
       onToast(`${group.name} saved.`, 'success')
       onLog(`Credentials saved`, group.name)
-      onRefresh()
     } finally {
       setSaving(false)
     }
   }
 
   const handleTest = async () => {
+    const runId = ++testRunIdRef.current
+    testingRef.current = true
     setTesting(true)
     setTestLog([])
     setTestMessage(null)
     setTestOk(null)
     try {
       onLog(`Connection test started`, group.name)
-      const result = await testCredentials(group.id)
-      setTestLog(result.log)
+      const result = await testCredentials(group.id, {
+        headlessScraping: settings.headlessScraping,
+      })
+      // Ignore late results after STOP (or a newer test run).
+      if (runId !== testRunIdRef.current) return
+      setTestLog((prev) => (prev.length > 0 ? prev : result.log))
       setTestMessage(result.message)
       setTestOk(result.ok)
-      onToast(result.message, result.ok ? 'success' : 'error')
+      const stopped = /stopped/i.test(result.message)
+      onToast(result.message, result.ok ? 'success' : stopped ? 'info' : 'error')
       onLog(
-        result.ok ? `Connection test succeeded` : `Connection test failed`,
+        result.ok
+          ? `Connection test succeeded`
+          : stopped
+            ? `Connection test stopped`
+            : `Connection test failed`,
         `${group.name} — ${result.message}`,
       )
     } finally {
-      setTesting(false)
+      if (runId === testRunIdRef.current) {
+        testingRef.current = false
+        setTesting(false)
+      }
     }
+  }
+
+  const handleStopVendorLogin = async () => {
+    if (!isVendorLoginTest || !testing) return
+    // Invalidate in-flight test immediately so the spinner clears and Test Login returns.
+    testRunIdRef.current += 1
+    setTesting(false)
+    setTestOk(false)
+    setTestMessage('Vendor login stopped.')
+    const ts = new Date().toISOString().slice(11, 23)
+    setTestLog((prev) => [...prev, `[${ts}] FAILED — Login aborted — STOP requested`])
+    onToast('Vendor login stopped.', 'info')
+    onLog(`Connection test stopped`, `${group.name} — STOP`)
+    void stopVendorCredentialLogin().finally(() => {
+      testingRef.current = false
+    })
   }
 
   const handleClear = async () => {
@@ -162,6 +230,7 @@ export function CredentialGroupCard({
         onLog(`Clear failed for ${group.name}`, result.error)
         return
       }
+      onCleared()
       onDraftClearSecrets()
       setEditingSecrets({})
       setVisibleValues({})
@@ -170,7 +239,6 @@ export function CredentialGroupCard({
       setTestOk(null)
       onToast(`${group.name} credentials cleared.`, 'info')
       onLog(`Credentials cleared`, group.name)
-      onRefresh()
     } finally {
       setClearing(false)
     }
@@ -246,7 +314,7 @@ export function CredentialGroupCard({
       </Box>
 
       <Box sx={{ display: 'grid', gap: 1 }}>
-        {group.fields.map((field) => {
+        {uiFields.map((field) => {
           const secret = isFieldSecret(field)
           const configured = fieldStatus[field.storageKey]?.configured
           const display = fieldValue(field)
@@ -332,11 +400,23 @@ export function CredentialGroupCard({
         >
           {testing ? <CircularProgress size={16} /> : group.testActionLabel}
         </Button>
+        {isVendorLoginTest && (
+          <Button
+            variant="outlined"
+            size="small"
+            color="error"
+            disabled={!testing}
+            onClick={() => void handleStopVendorLogin()}
+            sx={{ height: 30, fontSize: '11px', fontWeight: 700, borderRadius: 0.5 }}
+          >
+            STOP
+          </Button>
+        )}
         <Button
           variant="outlined"
           size="small"
           color="error"
-          disabled={clearing || !anyConfigured}
+          disabled={clearing || !anyConfigured || testing}
           onClick={() => setClearConfirmOpen(true)}
           sx={{ height: 30, fontSize: '11px', fontWeight: 600, borderRadius: 0.5 }}
         >
@@ -376,7 +456,7 @@ export function CredentialGroupCard({
                 whiteSpace: 'pre-wrap',
                 wordBreak: 'break-word',
                 color: 'text.secondary',
-                maxHeight: 120,
+                maxHeight: 280,
                 overflow: 'auto',
               }}
             >
@@ -389,7 +469,7 @@ export function CredentialGroupCard({
       <ConfirmDialog
         open={clearConfirmOpen}
         title={`Forget ${group.name} credentials?`}
-        message="This permanently removes all saved values for this group from secure storage on this device."
+        message="This permanently removes the saved values for the fields shown in this section from secure storage on this device."
         confirmLabel="Forget credentials"
         cancelLabel="Keep saved"
         confirmColor="error"
@@ -397,7 +477,7 @@ export function CredentialGroupCard({
         onConfirm={handleClear}
       >
         <Alert severity="warning" sx={{ mt: 1.5, borderRadius: 0.5, fontSize: '11px', py: 0.25 }}>
-          Saved secrets cannot be recovered after clearing. You will need to enter and save them again.
+          Cleared secrets cannot be recovered. Hidden integration keys (if any) stay in storage and are not shown here.
         </Alert>
       </ConfirmDialog>
     </Box>

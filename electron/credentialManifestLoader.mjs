@@ -21,13 +21,24 @@ export function buildCredentialRegistry(manifest) {
 
   for (const group of manifest.groups) {
     const fieldKeys = group.fields.map((f) => f.storageKey)
+    const uiFieldKeys = group.fields
+      .filter((f) => f.uiHidden !== true)
+      .map((f) => f.storageKey)
     const groupSecrets = group.fields
       .filter((f) => f.secret || f.kind === 'secret' || f.kind === 'password')
       .map((f) => f.storageKey)
 
+    const labelByKey = {}
+    for (const field of group.fields) {
+      labelByKey[field.storageKey] = field.label || field.storageKey
+    }
+
     groups[group.id] = {
       fieldKeys,
+      /** Keys Forget may remove — excludes uiHidden so stored backend keys stay. */
+      clearKeys: uiFieldKeys,
       secretKeys: groupSecrets,
+      labelByKey,
       testHandler: group.testHandler,
       testConfig: group.testConfig ?? {},
       requiredKeys: group.fields.filter((f) => f.required !== false).map((f) => f.storageKey),

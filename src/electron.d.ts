@@ -31,6 +31,7 @@ export interface ElectronCredentialsBridge {
   saveAll: (items: { groupId: string; values: Record<string, string> }[]) => Promise<CredentialSaveAllResult>
   clear: (groupId: string) => Promise<CredentialClearResult>
   test: (groupId: string) => Promise<CredentialTestResult>
+  onTestLog?: (callback: (event: { groupId: string; line: string }) => void) => () => void
   encryptionAvailable: () => Promise<boolean>
 }
 
@@ -76,7 +77,11 @@ export type VendorLoginRequest = {
 }
 
 export interface ElectronVendorSessionBridge {
-  login: (request: VendorLoginRequest) => Promise<{ ok: true; skipped?: boolean } | { ok: false; error: string }>
+  login: (
+    request: VendorLoginRequest,
+  ) => Promise<{ ok: true; skipped?: boolean; log?: string[] } | { ok: false; error: string; stopped?: boolean; log?: string[] }>
+  cancelLogin: () => Promise<{ ok: true; stopped?: boolean }>
+  onLoginLog?: (callback: (line: string) => void) => () => void
 }
 
 export interface ElectronErrorEngineBridge {

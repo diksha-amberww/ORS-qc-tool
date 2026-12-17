@@ -3,10 +3,42 @@ import { fetchLwaAccessToken } from './amazon/lwaToken.mjs'
 import { testBitrix24Connection } from './bitrix24/bitrix24Api.mjs'
 
 const REDACT =
-  /(?:sk-[a-zA-Z0-9_-]{8,}|xox[baprs]-\S+|Bearer\s+\S+|password[=:]\s*\S+|api[_-]?key[=:]\s*\S+)/gi
+  /(?:sk-[a-zA-Z0-9_-]{8,}|sk-ant-[a-zA-Z0-9_-]{8,}|Atz[ar]\|[A-Za-z0-9_\-./+=]+|xox[baprs]-\S+|Bearer\s+\S+|password[=:]\s*\S+|api[_-]?key[=:]\s*\S+)/gi
 
 function redact(text) {
   return String(text).replace(REDACT, '[redacted]')
+}
+
+function formatLogTime(date = new Date()) {
+  return date.toISOString().slice(11, 23)
+}
+
+/**
+ * Same shape as vendor login lines: [time] SUCCESS|FAILED|WAITING — action — reason
+ * @param {'SUCCESS' | 'FAILED' | 'WAITING'} status
+ * @param {string} message
+ * @param {string} [reason]
+ */
+export function formatCredentialTestLine(status, message, reason) {
+  const extra = reason ? ` — ${reason}` : ''
+  return redact(`[${formatLogTime()}] ${status} — ${message}${extra}`)
+}
+
+/**
+ * @param {string[]} log
+ * @param {((line: string) => void) | undefined} emit
+ * @param {'SUCCESS' | 'FAILED' | 'WAITING'} status
+ * @param {string} message
+ * @param {string} [reason]
+ */
+function pushStep(log, emit, status, message, reason) {
+  const line = formatCredentialTestLine(status, message, reason)
+  log.push(line)
+  try {
+    emit?.(line)
+  } catch {
+    // ignore renderer errors
+  }
 }
 
 function logLine(lines, message) {
@@ -95,37 +127,80 @@ async function smtpAuthTest(values, config, log) {
   })
 }
 
-async function testAnthropic(values, log) {
+async function anthropicErrorReason(res) {
+  try {
+    const json = await res.json()
+    const errType = typeof json?.error?.type === 'string' ? json.error.type : ''
+    const errMsg = typeof json?.error?.message === 'string' ? json.error.message : ''
+    const reason = [errType, errMsg].filter(Boolean).join(' — ')
+    return reason || res.statusText || `HTTP ${res.status}`
+  } catch {
+    return res.statusText || `HTTP ${res.status}`
+  }
+}
+
+async function testAnthropic(values, log, emit) {
   const apiKey = values.ANTHROPIC_API_KEY?.trim()
+  pushStep(log, emit, 'WAITING', 'Saved credentials', 'Checking API key is present (value not logged)')
   if (!apiKey) {
-    return { ok: false, message: 'Save an API key before testing.', log: ['Missing API key.'] }
+    pushStep(log, emit, 'FAILED', 'Saved credentials', 'API key is not stored')
+    return { ok: false, message: 'Save an API key before testing.', log }
+  }
+  pushStep(log, emit, 'SUCCESS', 'Saved credentials', 'API key is present (value not logged)')
+
+  pushStep(
+    log,
+    emit,
+    'WAITING',
+    'Anthropic API request',
+    'POST https://api.anthropic.com/v1/messages (model claude-haiku-4-5-20251001, max_tokens 1, key not logged)',
+  )
+
+  let res
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 1,
+        messages: [{ role: 'user', content: 'ping' }],
+      }),
+    })
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'Request failed.'
+    pushStep(log, emit, 'FAILED', 'Anthropic API request', reason)
+    return { ok: false, message: redact(reason), log }
   }
 
-  logLine(log, 'POST api.anthropic.com/v1/messages (minimal request)')
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 1,
-      messages: [{ role: 'user', content: 'ping' }],
-    }),
-  })
-
-  logLine(log, `HTTP ${res.status} ${res.statusText}`)
+  const httpReason = `HTTP ${res.status} ${res.statusText}`.trim()
   if (res.status === 401 || res.status === 403) {
+    const detail = await anthropicErrorReason(res)
+    pushStep(log, emit, 'FAILED', 'Anthropic API response', `${httpReason} — ${detail}`)
     return { ok: false, message: 'Authentication failed. Check the API key.', log }
   }
   if (res.ok) {
+    pushStep(log, emit, 'SUCCESS', 'Anthropic API response', httpReason)
+    pushStep(log, emit, 'SUCCESS', 'Claude AI credentials', 'Anthropic API accepted the credentials')
     return { ok: true, message: 'Anthropic API accepted the credentials.', log }
   }
   if (res.status >= 400 && res.status < 500) {
+    const detail = await anthropicErrorReason(res)
+    pushStep(
+      log,
+      emit,
+      'SUCCESS',
+      'Anthropic API response',
+      `${httpReason} — ${detail} — API key reached Anthropic`,
+    )
     return { ok: true, message: 'API key reached Anthropic (see log for HTTP details).', log }
   }
+  const detail = await anthropicErrorReason(res)
+  pushStep(log, emit, 'FAILED', 'Anthropic API response', `${httpReason} — ${detail}`)
   return { ok: false, message: 'Could not verify Anthropic credentials.', log }
 }
 
@@ -189,20 +264,63 @@ async function testHttpBearer(values, config, log) {
   return { ok: false, message: 'API did not respond successfully.', log }
 }
 
-async function testAmazonSpApi(values, log) {
-  logLine(log, 'POST api.amazon.com/auth/o2/token (refresh_token grant)')
-  const lwa = await fetchLwaAccessToken({
-    clientId: values.SP_API_CLIENT_ID,
-    clientSecret: values.SP_API_CLIENT_SECRET,
-    refreshToken: values.SP_API_REFRESH_TOKEN,
-  })
+async function testAmazonSpApi(values, log, emit) {
+  const clientId = values.SP_API_CLIENT_ID?.trim()
+  const clientSecret = values.SP_API_CLIENT_SECRET?.trim()
+  const refreshToken = values.SP_API_REFRESH_TOKEN?.trim()
+  pushStep(
+    log,
+    emit,
+    'WAITING',
+    'Saved credentials',
+    'Checking Client ID, Client Secret, and Refresh Token (values not logged)',
+  )
+  if (!clientId || !clientSecret || !refreshToken) {
+    const missing = [
+      !clientId ? 'Client ID' : '',
+      !clientSecret ? 'Client Secret' : '',
+      !refreshToken ? 'Refresh Token' : '',
+    ].filter(Boolean)
+    pushStep(log, emit, 'FAILED', 'Saved credentials', `Missing ${missing.join(', ')}`)
+    return { ok: false, message: 'Amazon LWA authentication failed. Check SP-API credentials.', log }
+  }
+  pushStep(
+    log,
+    emit,
+    'SUCCESS',
+    'Saved credentials',
+    'Client ID, Client Secret, and Refresh Token are present (values not logged)',
+  )
 
-  if (!lwa.ok) {
-    logLine(log, lwa.error)
+  pushStep(
+    log,
+    emit,
+    'WAITING',
+    'LWA token request',
+    'POST https://api.amazon.com/auth/o2/token (refresh_token grant, values not logged)',
+  )
+
+  let lwa
+  try {
+    lwa = await fetchLwaAccessToken({
+      clientId,
+      clientSecret,
+      refreshToken,
+    })
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'LWA request failed.'
+    pushStep(log, emit, 'FAILED', 'LWA token request', reason)
     return { ok: false, message: 'Amazon LWA authentication failed. Check SP-API credentials.', log }
   }
 
-  logLine(log, 'Access token issued successfully.')
+  if (!lwa.ok) {
+    const status = lwa.status ? `HTTP ${lwa.status} — ` : ''
+    pushStep(log, emit, 'FAILED', 'LWA token request', `${status}${lwa.error}`)
+    return { ok: false, message: 'Amazon LWA authentication failed. Check SP-API credentials.', log }
+  }
+
+  pushStep(log, emit, 'SUCCESS', 'LWA token request', 'HTTP 200 — Access token issued (value not logged)')
+  pushStep(log, emit, 'SUCCESS', 'Amazon API credentials', 'LWA token refresh accepted')
   return { ok: true, message: 'Amazon SP-API credentials validated (LWA token refresh).', log }
 }
 
@@ -261,10 +379,10 @@ async function testBitrix24Webhook(values, _config, log) {
 
 const HANDLERS = {
   bitrix24_webhook: (values, _config, log) => testBitrix24Webhook(values, _config, log),
-  anthropic_api: (values, _config, log) => testAnthropic(values, log),
+  anthropic_api: (values, _config, log, emit) => testAnthropic(values, log, emit),
   openai_api: (values, _config, log) => testOpenAi(values, log),
   http_bearer: (values, config, log) => testHttpBearer(values, config, log),
-  amazon_sp_api: (values, _config, log) => testAmazonSpApi(values, log),
+  amazon_sp_api: (values, _config, log, emit) => testAmazonSpApi(values, log, emit),
   portal_reachability: (values, config, log) => testPortalReachability(values, config, log),
   smtp_auth: (values, config, log) => smtpAuthTest(values, config, log),
 }
@@ -273,8 +391,9 @@ const HANDLERS = {
  * @param {string} handlerId
  * @param {Record<string, string>} values
  * @param {Record<string, string>} testConfig
+ * @param {(line: string) => void} [onLine]
  */
-export async function runCredentialTestHandler(handlerId, values, testConfig) {
+export async function runCredentialTestHandler(handlerId, values, testConfig, onLine) {
   const log = []
   const handler = HANDLERS[handlerId]
   if (!handler) {
@@ -287,7 +406,7 @@ export async function runCredentialTestHandler(handlerId, values, testConfig) {
   }
 
   try {
-    return await handler(values, testConfig ?? {}, log)
+    return await handler(values, testConfig ?? {}, log, onLine)
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Connection test failed.'
     logLine(log, msg)

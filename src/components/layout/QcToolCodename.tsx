@@ -6,7 +6,7 @@ import { useQcToolCodename, useQcToolVendorDisplayName } from '../../context/QcT
 import { fontFamilyMono } from '../../theme/typography'
 
 export type QcToolCodenameProps = {
-  /** Override context codename (e.g. Storybook); must be configurable to four characters. */
+  /** Override context codename (e.g. Storybook); at most four characters. */
   codename?: string
   tooltip?: string
 }

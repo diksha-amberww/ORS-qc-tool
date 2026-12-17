@@ -27,8 +27,21 @@ export function isFieldSecret(field: CredentialFieldDef): boolean {
   return field.secret === true || field.kind === 'secret' || field.kind === 'password'
 }
 
+export function isFieldUiVisible(field: CredentialFieldDef): boolean {
+  return field.uiHidden !== true
+}
+
+export function groupUiFields(group: CredentialGroupDef): CredentialFieldDef[] {
+  return group.fields.filter(isFieldUiVisible)
+}
+
 export function groupStorageKeys(group: CredentialGroupDef): string[] {
   return group.fields.map((f) => f.storageKey)
+}
+
+/** Storage keys shown on the Credentials UI (Forget clears only these). */
+export function groupUiStorageKeys(group: CredentialGroupDef): string[] {
+  return groupUiFields(group).map((f) => f.storageKey)
 }
 
 export function groupSecretStorageKeys(group: CredentialGroupDef): string[] {
@@ -74,5 +87,5 @@ export function groupHasAnyConfigured(
   group: CredentialGroupDef,
   fieldStatus: Record<string, CredentialFieldStatus>,
 ): boolean {
-  return group.fields.some((f) => fieldStatus[f.storageKey]?.configured)
+  return groupUiFields(group).some((f) => fieldStatus[f.storageKey]?.configured)
 }

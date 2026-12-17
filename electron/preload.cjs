@@ -15,6 +15,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   vendorSession: {
     login: (request) => ipcRenderer.invoke('vendorSession:login', request),
+    cancelLogin: () => ipcRenderer.invoke('vendorSession:cancelLogin'),
+    onLoginLog: (callback) => {
+      const listener = (_event, line) => {
+        if (typeof callback === 'function' && typeof line === 'string') callback(line)
+      }
+      ipcRenderer.on('vendorSession:loginLog', listener)
+      return () => ipcRenderer.removeListener('vendorSession:loginLog', listener)
+    },
   },
   errorEngine: {
     cancelSession: () => ipcRenderer.invoke('errorEngine:cancelSession'),
@@ -28,6 +36,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     saveAll: (items) => ipcRenderer.invoke('credentials:saveAll', { items }),
     clear: (groupId) => ipcRenderer.invoke('credentials:clear', { groupId }),
     test: (groupId) => ipcRenderer.invoke('credentials:test', { groupId }),
+    onTestLog: (callback) => {
+      const listener = (_event, payload) => {
+        if (typeof callback !== 'function' || !payload || typeof payload.line !== 'string') return
+        callback({ groupId: String(payload.groupId ?? ''), line: payload.line })
+      }
+      ipcRenderer.on('credentials:testLog', listener)
+      return () => ipcRenderer.removeListener('credentials:testLog', listener)
+    },
     encryptionAvailable: () => ipcRenderer.invoke('credentials:encryptionAvailable'),
   },
   bitrix24: {

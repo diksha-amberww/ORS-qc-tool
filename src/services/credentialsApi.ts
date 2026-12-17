@@ -2,6 +2,7 @@ import {
   CREDENTIAL_GROUPS,
   getCredentialGroupById,
   groupStorageKeys,
+  groupUiStorageKeys,
   isFieldSecret,
 } from '../config/credentialManifest'
 import type {
@@ -13,6 +14,7 @@ import type {
   CredentialDisplayValuesResponse,
 } from '../types/credentials'
 import { hasElectronCredentialsBridge } from '../utils/electronBridge'
+import { cancelVendorLogin, performVendorLogin } from './vendorSession/vendorSessionApi'
 
 const FALLBACK_STORAGE_KEY = 'grand_qc_credentials_env'
 
@@ -154,7 +156,8 @@ function fallbackClear(groupId: string): CredentialClearResult {
   const group = getCredentialGroupById(groupId)
   if (!group) return { ok: false, error: 'Unknown credential group.' }
   const map = readFallbackMap()
-  for (const key of groupStorageKeys(group)) {
+  // Only clear UI-visible keys so uiHidden stored values stay intact.
+  for (const key of groupUiStorageKeys(group)) {
     map.delete(key)
   }
   writeFallbackMap(map)
@@ -224,9 +227,75 @@ export async function clearCredentials(groupId: string): Promise<CredentialClear
   return fallbackClear(groupId)
 }
 
-export async function testCredentials(groupId: string): Promise<CredentialTestResult> {
+export type TestCredentialsOptions = {
+  /** Current saved Headless Scraping setting from Settings. */
+  headlessScraping?: boolean
+}
+
+/**
+ * Runs a credential group connection test.
+ * Vendor portal (`portal_reachability`) uses the same `performVendorLogin` path as QC Start / Sandbox
+ * so Headless Scraping ON/OFF applies consistently. Other groups keep their existing handlers.
+ */
+/** Live Amazon API / Claude AI credential-test lines from the Electron main process. */
+export function subscribeCredentialTestLogs(
+  onLine: (event: { groupId: string; line: string }) => void,
+): () => void {
+  const api = typeof window !== 'undefined' ? window.electronAPI?.credentials : undefined
+  if (!api?.onTestLog) return () => {}
+  return api.onTestLog(onLine)
+}
+
+export async function testCredentials(
+  groupId: string,
+  options?: TestCredentialsOptions,
+): Promise<CredentialTestResult> {
+  const group = getCredentialGroupById(groupId)
+  if (group?.testHandler === 'portal_reachability') {
+    const headless = options?.headlessScraping ?? true
+    const login = await performVendorLogin({
+      vendorLoginRequired: true,
+      reuseSession: false,
+      headless,
+      batchLabel: 'Credentials Test Login',
+    })
+
+    const live = Array.isArray(login.log) ? login.log : []
+    if (login.ok) {
+      return {
+        ok: true,
+        message: headless
+          ? 'Vendor login check succeeded (headless).'
+          : 'Vendor login succeeded. Logout or signed-in email confirmed on ORS NASCO.',
+        log: live.length
+          ? live
+          : [
+              headless
+                ? 'Headless Scraping ON — shared vendor login path (headless).'
+                : 'Headless Scraping OFF — visible ORS NASCO browser login (shared with QC Start / Sandbox).',
+              'Handler: vendorSession.login',
+            ],
+      }
+    }
+
+    const errorMessage = 'error' in login ? login.error : 'Vendor login failed.'
+    const stopped = 'stopped' in login && Boolean(login.stopped)
+    return {
+      ok: false,
+      message: stopped ? 'Vendor login stopped.' : errorMessage,
+      log: live.length
+        ? live
+        : [stopped ? 'STOP — vendor login automation cancelled.' : errorMessage],
+    }
+  }
+
   if (hasElectronCredentials()) {
     return window.electronAPI!.credentials!.test(groupId)
   }
   return fallbackTest()
+}
+
+/** Cancel an in-flight Vendor Credentials Test Login / vendor session login. */
+export async function stopVendorCredentialLogin(): Promise<{ ok: true; stopped?: boolean }> {
+  return cancelVendorLogin()
 }

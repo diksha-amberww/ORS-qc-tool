@@ -1,11 +1,10 @@
 import { getDecryptedValues } from '../credentialsStore.mjs'
 import { fetchLwaAccessToken } from './lwaToken.mjs'
-import { assumeSpApiRole, signSpApiRequest } from './spApiSign.mjs'
 import { normalizeAmazonListing } from './normalizeAmazonListing.mjs'
 import {
   DEFAULT_MARKETPLACE_ID,
-  SP_API_ALL_KEYS,
   SP_API_HOST,
+  SP_API_LWA_KEYS,
 } from './spApiCredentialKeys.mjs'
 
 const ASIN_RE = /^B[0-9A-Z]{9}$/i
@@ -20,7 +19,7 @@ export async function fetchAmazonListingByAsin(asin) {
     return { ok: false, kind: 'parse', error: `Invalid ASIN: ${asin}` }
   }
 
-  const values = await getDecryptedValues(SP_API_ALL_KEYS)
+  const values = await getDecryptedValues([...SP_API_LWA_KEYS, 'SP_API_MARKETPLACE_ID'])
   const marketplaceId = values.SP_API_MARKETPLACE_ID?.trim() || DEFAULT_MARKETPLACE_ID
 
   const lwa = await fetchLwaAccessToken({
@@ -32,31 +31,21 @@ export async function fetchAmazonListingByAsin(asin) {
     return { ok: false, kind: 'credentials', error: lwa.error }
   }
 
-  const role = await assumeSpApiRole({
-    accessKeyId: values.SP_API_AWS_ACCESS_KEY_ID,
-    secretAccessKey: values.SP_API_AWS_SECRET_ACCESS_KEY,
-    roleArn: values.SP_API_AWS_ROLE_ARN,
-  })
-  if (!role.ok) {
-    return { ok: false, kind: 'credentials', error: role.error }
-  }
-
   const query = new URLSearchParams({
     marketplaceIds: marketplaceId,
     includedData: 'summaries,images,attributes,identifiers',
   }).toString()
 
   const path = `/catalog/2022-04-01/items/${encodeURIComponent(normalizedAsin)}`
-  const signed = signSpApiRequest({
-    method: 'GET',
-    host: SP_API_HOST,
-    path,
-    query,
-    accessToken: lwa.accessToken,
-    credentials: role.credentials,
-  })
+  const url = `https://${SP_API_HOST}${path}?${query}`
 
-  const res = await fetch(signed.url, { method: 'GET', headers: signed.headers })
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'x-amz-access-token': lwa.accessToken,
+      'user-agent': 'GrandQcTool/1.0 (Language=Node)',
+    },
+  })
   const text = await res.text()
 
   if (!res.ok) {

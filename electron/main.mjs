@@ -15,16 +15,58 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const preloadPath = path.join(__dirname, 'preload.cjs')
 const distIndex = path.join(__dirname, '../dist/index.html')
 
-// Unique userData per process avoids Windows "Access is denied" GPU/disk cache locks
-// when multiple Electron instances share the same temp folder (blank window symptom).
-const userDataRoot = path.join(os.tmpdir(), 'grand-qc-tool-electron-data')
-const userDataPath = path.join(userDataRoot, `session-${process.pid}`)
-try {
-  fs.mkdirSync(userDataPath, { recursive: true })
-} catch {
-  // fall through — Electron will still try the path
+/**
+ * Persistent app data (credentials.env, Chromium localStorage for Settings / Upload /
+ * Brand Alias / Export templates / theme, etc.) must survive restarts and Ctrl+C.
+ * Previously userData lived under os.tmpdir()/session-<pid>, so every launch wiped Saves.
+ */
+const persistentUserData = path.join(app.getPath('appData'), 'ORS-NASCO-QC-Tool')
+
+/**
+ * Copy the newest per-launch Local State once, so the current OSCrypt key survives
+ * into the stable session folder instead of starting over.
+ * @param {string} stableSessionDir
+ */
+function seedSessionEncryptionKey(stableSessionDir) {
+  const target = path.join(stableSessionDir, 'Local State')
+  if (fs.existsSync(target)) return
+  const parent = path.join(os.tmpdir(), 'ors-nasco-qc-session')
+  if (!fs.existsSync(parent)) return
+  let newest = null
+  for (const name of fs.readdirSync(parent)) {
+    const candidate = path.join(parent, name, 'Local State')
+    if (!fs.existsSync(candidate)) continue
+    const mtime = fs.statSync(candidate).mtimeMs
+    if (!newest || mtime > newest.mtime) newest = { candidate, mtime }
+  }
+  if (newest) fs.copyFileSync(newest.candidate, target)
 }
-app.setPath('userData', userDataPath)
+try {
+  fs.mkdirSync(persistentUserData, { recursive: true })
+} catch {
+  // Electron will still attempt the path
+}
+app.setPath('userData', persistentUserData)
+
+// Chromium keeps the safeStorage key in sessionData/Local State. That directory must
+// stay stable across launches or every restart makes saved passwords undecryptable.
+const persistentSession = path.join(persistentUserData, 'Session')
+try {
+  fs.mkdirSync(persistentSession, { recursive: true })
+  seedSessionEncryptionKey(persistentSession)
+  app.setPath('sessionData', persistentSession)
+} catch {
+  // If sessionData cannot be overridden, continue with default under userData.
+}
+
+// GPU/disk caches stay per-process so a second instance does not lock the profile cache.
+const sessionCachePath = path.join(os.tmpdir(), 'ors-nasco-qc-cache', `pid-${process.pid}`)
+try {
+  fs.mkdirSync(sessionCachePath, { recursive: true })
+  app.commandLine.appendSwitch('disk-cache-dir', sessionCachePath)
+} catch {
+  // Cache can fall back to the session directory.
+}
 
 // Mitigate blank black windows on some Windows GPU / shared-cache setups.
 app.disableHardwareAcceleration()

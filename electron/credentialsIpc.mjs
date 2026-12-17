@@ -1,8 +1,9 @@
 import { ipcMain } from 'electron'
 import { loadCredentialManifest, buildCredentialRegistry } from './credentialManifestLoader.mjs'
-import { runCredentialTestHandler } from './credentialTestRegistry.mjs'
+import { formatCredentialTestLine, runCredentialTestHandler } from './credentialTestRegistry.mjs'
 import {
   clearCredentialFields,
+  CredentialDecryptError,
   encryptionAvailable,
   getDecryptedValues,
   getFieldStatus,
@@ -15,6 +16,34 @@ const registry = buildCredentialRegistry(manifest)
 
 function groupMeta(groupId) {
   return registry.groups[groupId]
+}
+
+function fieldLabel(meta, key) {
+  return meta.labelByKey?.[key] || key
+}
+
+/**
+ * Merge stored values with this save. Secrets the user is replacing are not decrypted,
+ * so a dead ciphertext cannot block a new password from being written.
+ * @param {ReturnType<typeof groupMeta>} meta
+ * @param {Record<string, string>} updates
+ */
+async function mergeForSave(meta, updates) {
+  const keep = meta.fieldKeys.filter((key) => updates[key] === undefined)
+  const read = await getDecryptedValues(keep, { tolerateUnreadable: true })
+  if (read.unreadableKeys.length > 0) {
+    const labels = read.unreadableKeys.map((key) => fieldLabel(meta, key)).join(', ')
+    return {
+      ok: false,
+      error: `Saved ${labels} can no longer be read. Enter ${read.unreadableKeys.length === 1 ? 'it' : 'them'} again, then save.`,
+    }
+  }
+  const merged = { ...read.values, ...updates }
+  const missing = meta.requiredKeys.filter((k) => !String(merged[k] ?? '').trim())
+  if (missing.length > 0) {
+    return { ok: false, error: 'Fill all required fields before saving.' }
+  }
+  return { ok: true, merged }
 }
 
 export function registerCredentialsIpc() {
@@ -62,12 +91,8 @@ export function registerCredentialsIpc() {
     }
 
     try {
-      const existing = await getDecryptedValues(meta.fieldKeys)
-      const merged = { ...existing, ...updates }
-      const missing = meta.requiredKeys.filter((k) => !String(merged[k] ?? '').trim())
-      if (missing.length > 0) {
-        return { ok: false, error: 'Fill all required fields before saving.' }
-      }
+      const mergedResult = await mergeForSave(meta, updates)
+      if (!mergedResult.ok) return mergedResult
       await saveCredentialFields(updates, meta.secretKeys)
       return { ok: true }
     } catch (err) {
@@ -107,11 +132,9 @@ export function registerCredentialsIpc() {
       if (Object.keys(updates).length === 0) continue
 
       try {
-        const existing = await getDecryptedValues(meta.fieldKeys)
-        const merged = { ...existing, ...updates }
-        const missing = meta.requiredKeys.filter((k) => !String(merged[k] ?? '').trim())
-        if (missing.length > 0) {
-          errors.push({ groupId, error: 'Fill all required fields before saving.' })
+        const mergedResult = await mergeForSave(meta, updates)
+        if (!mergedResult.ok) {
+          errors.push({ groupId, error: mergedResult.error ?? 'Fill all required fields before saving.' })
           continue
         }
         await saveCredentialFields(updates, meta.secretKeys)
@@ -136,7 +159,7 @@ export function registerCredentialsIpc() {
       return { ok: false, error: 'Unknown credential group.' }
     }
     try {
-      await clearCredentialFields(meta.fieldKeys)
+      await clearCredentialFields(meta.clearKeys ?? meta.fieldKeys)
       return { ok: true }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to clear credentials.'
@@ -144,27 +167,48 @@ export function registerCredentialsIpc() {
     }
   })
 
-  ipcMain.handle('credentials:test', async (_event, payload) => {
+  ipcMain.handle('credentials:test', async (event, payload) => {
     const groupId = payload?.groupId ?? payload?.vendorId
     const meta = groupMeta(groupId)
     if (!meta) {
       return { ok: false, message: 'Unknown credential group.', log: [] }
     }
 
+    const liveSteps = meta.testHandler === 'amazon_sp_api' || meta.testHandler === 'anthropic_api'
+    const emit = (line) => {
+      if (!liveSteps) return
+      const sender = event.sender
+      if (sender && !sender.isDestroyed()) {
+        sender.send('credentials:testLog', { groupId, line })
+      }
+    }
+
     try {
       const values = await getDecryptedValues(meta.fieldKeys)
       const missing = meta.requiredKeys.filter((k) => !String(values[k] ?? '').trim())
       if (missing.length > 0) {
+        const labels = missing.map((key) => fieldLabel(meta, key)).join(', ')
+        const line = liveSteps
+          ? formatCredentialTestLine('FAILED', 'Saved credentials', `Missing ${labels}`)
+          : 'One or more required values are not stored yet.'
+        if (liveSteps) emit(line)
         return {
           ok: false,
           message: 'Save required credentials before testing.',
-          log: ['One or more required values are not stored yet.'],
+          log: [line],
         }
       }
-      return await runCredentialTestHandler(meta.testHandler, values, meta.testConfig)
+      return await runCredentialTestHandler(meta.testHandler, values, meta.testConfig, emit)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Test failed.'
-      return { ok: false, message, log: [message] }
+      const message =
+        err instanceof CredentialDecryptError
+          ? `Saved ${fieldLabel(meta, err.key)} can no longer be read. Enter it again, then save.`
+          : err instanceof Error
+            ? err.message
+            : 'Test failed.'
+      const line = liveSteps ? formatCredentialTestLine('FAILED', 'Credential test', message) : message
+      if (liveSteps) emit(line)
+      return { ok: false, message, log: [line] }
     }
   })
 }
