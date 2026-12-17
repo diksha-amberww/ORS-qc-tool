@@ -3,6 +3,7 @@ import {
   DialogContent,
   DialogTitle,
   Box,
+  Chip,
   Typography,
   Table,
   TableBody,
@@ -25,6 +26,8 @@ type ComparisonDialogProps = {
   result: QcResult | null
   onClose: () => void
 }
+
+const COMPARE_FIELD_ORDER = ['title', 'brand', 'model', 'pack', 'upc', 'image'] as const
 
 function looksLikeUrl(value: string): boolean {
   return /^https?:\/\//i.test(value.trim())
@@ -51,16 +54,22 @@ export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProp
   const asin = identityValue(result, 'listing_id')
   const hasRawScrapes = result.sourceRawExtract != null || result.targetRawExtract != null
 
-  /** Prefer comparison rows; inject Image from top-level URLs if missing. */
-  const rows = [...result.comparisons]
-  if (!rows.some((r) => r.key === 'image') && (sourceUrl || targetUrl)) {
-    rows.splice(1, 0, {
-      key: 'image',
-      label: 'Image',
-      sourceValue: sourceUrl ?? '',
-      targetValue: targetUrl ?? '',
-    })
-  }
+  const rows = COMPARE_FIELD_ORDER.flatMap((key) => {
+    const field = result.comparisons.find((item) => item.key === key)
+    if (field) return [field]
+    if (key === 'image' && (sourceUrl || targetUrl)) {
+      return [
+        {
+          key: 'image',
+          label: 'Image',
+          sourceValue: sourceUrl ?? '',
+          targetValue: targetUrl ?? '',
+          outcome: !sourceUrl || !targetUrl ? ('MISMATCH' as const) : undefined,
+        },
+      ]
+    }
+    return []
+  })
 
   return (
     <Dialog
@@ -189,6 +198,9 @@ export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProp
                   <TableCell sx={{ fontSize: '11px', fontWeight: 500, color: 'text.secondary' }}>
                     {targetLabel}
                   </TableCell>
+                  <TableCell sx={{ fontSize: '11px', fontWeight: 500, color: 'text.secondary', width: 110 }}>
+                    Result
+                  </TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -250,6 +262,16 @@ export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProp
                         ) : (
                           field.targetValue
                         )}
+                      </TableCell>
+                      <TableCell sx={{ borderColor: 'divider', verticalAlign: 'top' }}>
+                        <Chip
+                          size="small"
+                          label={
+                            field.outcome === 'MATCH' ? 'MATCH' : field.outcome === 'REVIEW' ? 'NEEDS REVIEW' : 'NO MATCH'
+                          }
+                          color={field.outcome === 'MATCH' ? 'success' : field.outcome === 'REVIEW' ? 'warning' : 'error'}
+                          sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
+                        />
                       </TableCell>
                     </TableRow>
                   )

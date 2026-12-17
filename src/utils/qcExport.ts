@@ -97,6 +97,9 @@ export function buildFullExportCsv(completed: QcResult[], total: number): string
 }
 
 function verdictLabel(verdict: QcVerdict): string {
+  if (verdict === 'PASS') return 'MATCH'
+  if (verdict === 'FAIL') return 'NO MATCH'
+  if (verdict === 'MANUAL_REVIEW') return 'NEEDS REVIEW'
   return verdict.replace(/_/g, ' ')
 }
 

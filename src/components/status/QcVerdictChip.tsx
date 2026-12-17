@@ -11,6 +11,9 @@ export function verdictTone(verdict: QcVerdict): QcVerdictTone {
 }
 
 export function formatVerdictLabel(verdict: QcVerdict): string {
+  if (verdict === 'PASS') return 'MATCH'
+  if (verdict === 'FAIL') return 'NO MATCH'
+  if (verdict === 'MANUAL_REVIEW') return 'NEEDS REVIEW'
   return verdict.replace(/_/g, ' ')
 }
 

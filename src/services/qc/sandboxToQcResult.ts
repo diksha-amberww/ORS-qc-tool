@@ -13,11 +13,12 @@ export function sandboxQcResultToQcResult(result: SandboxQcResult): QcResult {
     id,
     identity: result.identity,
     verdict: result.verdict,
-    comparisons: result.comparisons.map(({ key, label, sourceValue, targetValue }) => ({
+    comparisons: result.comparisons.map(({ key, label, sourceValue, targetValue, outcome }) => ({
       key,
       label,
       sourceValue,
       targetValue,
+      outcome,
     })),
     sourceColumnLabel: 'Vendor',
     targetColumnLabel: 'Amazon',

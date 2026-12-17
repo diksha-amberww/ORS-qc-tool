@@ -90,15 +90,20 @@ function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, bran
 }
 
 function deriveVerdict(comparisons) {
-  if (comparisons.some((c) => c.outcome === 'MISMATCH')) return 'FAIL'
   if (comparisons.some((c) => c.outcome === 'REVIEW')) return 'MANUAL_REVIEW'
+  if (comparisons.some((c) => c.outcome === 'MISMATCH')) return 'FAIL'
   return 'PASS'
 }
 
-function formatPriceUsd(value) {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return '0.00'
-  return n.toFixed(2)
+function isBlank(value) {
+  const v = String(value ?? '').trim()
+  return v === '' || v === '—' || v === '---' || v.toLowerCase() === 'n/a'
+}
+
+function requiredFieldOutcome(key, sourceValue, targetValue, thresholds, brandAliases) {
+  if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
+  const outcome = comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, brandAliases)
+  return outcome === 'MATCH' ? 'MATCH' : 'MISMATCH'
 }
 
 function pickRow(row, ...keys) {
@@ -117,90 +122,25 @@ function pickRow(row, ...keys) {
  * @param {Array<{ amazonBrand: string, vendorBrand: string }>} brandAliases
  */
 export function compareListings(vendorExtract, amazonExtract, row, thresholds, brandAliases = []) {
-  const vendorPrice = formatPriceUsd(vendorExtract.rawAttributes?.priceUsd ?? 0)
-  const amazonPrice = formatPriceUsd(amazonExtract.rawAttributes?.priceUsd ?? 0)
-
-  const comparisons = [
-    {
-      key: 'title',
-      label: 'Title',
-      sourceValue: vendorExtract.title,
-      targetValue: amazonExtract.title,
-      outcome: comparisonOutcomeForKey(
-        'title',
-        vendorExtract.title,
-        amazonExtract.title,
-        thresholds,
-        brandAliases,
-      ),
-    },
-    {
-      key: 'image',
-      label: 'Image',
-      sourceValue: vendorExtract.imageUrl,
-      targetValue: amazonExtract.imageUrl,
-      outcome: comparisonOutcomeForKey(
-        'image',
-        vendorExtract.imageUrl,
-        amazonExtract.imageUrl,
-        thresholds,
-        brandAliases,
-      ),
-    },
-    {
-      key: 'price',
-      label: 'Price',
-      sourceValue: vendorPrice,
-      targetValue: amazonPrice,
-      outcome: comparisonOutcomeForKey('price', vendorPrice, amazonPrice, thresholds, brandAliases),
-    },
-    {
-      key: 'brand',
-      label: 'Brand',
-      sourceValue: vendorExtract.brand,
-      targetValue: amazonExtract.brand,
-      outcome: comparisonOutcomeForKey(
-        'brand',
-        vendorExtract.brand,
-        amazonExtract.brand,
-        thresholds,
-        brandAliases,
-      ),
-    },
-    {
-      key: 'model',
-      label: 'Model Number',
-      sourceValue: vendorExtract.modelNumber,
-      targetValue: amazonExtract.modelNumber,
-      outcome: comparisonOutcomeForKey(
-        'model',
-        vendorExtract.modelNumber,
-        amazonExtract.modelNumber,
-        thresholds,
-        brandAliases,
-      ),
-    },
-    {
-      key: 'pack',
-      label: 'Pack Size',
-      sourceValue: vendorExtract.packSize,
-      targetValue: amazonExtract.packSize,
-      outcome: comparisonOutcomeForKey(
-        'pack',
-        vendorExtract.packSize,
-        amazonExtract.packSize,
-        thresholds,
-        brandAliases,
-      ),
-    },
-    {
-      key: 'upc',
-      label: 'UPC',
-      sourceValue: vendorExtract.upc,
-      targetValue: amazonExtract.upc,
-      outcome: comparisonOutcomeForKey('upc', vendorExtract.upc, amazonExtract.upc, thresholds, brandAliases),
-    },
+  const fields = [
+    ['title', 'Title', vendorExtract.title, amazonExtract.title],
+    ['brand', 'Brand Name', vendorExtract.brand, amazonExtract.brand],
+    ['model', 'Model Number', vendorExtract.modelNumber, amazonExtract.modelNumber],
+    ['pack', 'Pack Size', vendorExtract.packSize, amazonExtract.packSize],
+    ['upc', 'UPC', vendorExtract.upc, amazonExtract.upc],
+    ['image', 'Image', vendorExtract.imageUrl, amazonExtract.imageUrl],
   ]
+
+  const comparisons = fields.map(([key, label, sourceValue, targetValue]) => ({
+    key,
+    label,
+    sourceValue: String(sourceValue ?? ''),
+    targetValue: String(targetValue ?? ''),
+    outcome:
+      key === 'pack' && isBlank(sourceValue)
+        ? 'REVIEW'
+        : requiredFieldOutcome(key, sourceValue, targetValue, thresholds, brandAliases),
+  }))
 
   const sku = vendorExtract.sku || pickRow(row, 'part_sku', 'sku') || 'SKU-UNKNOWN'
   const asin = amazonExtract.asin || pickRow(row, 'asin')

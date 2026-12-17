@@ -7,6 +7,7 @@
  * Then set VENDOR_INTEGRATION_ID in src/config/vendorIntegration.ts to 'acme'.
  */
 
+import { orsNascoScrapeListing } from './orsNascoScrape.mjs'
 import { templateVendorScrapeListing } from './templateVendorScrape.mjs'
 
 /** @type {Map<string, import('./vendorScrapeTypes.mjs').VendorScrapeHandler>} */
@@ -15,6 +16,7 @@ const scrapers = new Map()
 const DEFAULT_VENDOR_ID = 'template'
 
 scrapers.set(DEFAULT_VENDOR_ID, templateVendorScrapeListing)
+scrapers.set('orsnasco', orsNascoScrapeListing)
 
 /**
  * @param {string} vendorId

@@ -4,14 +4,16 @@ import type { SandboxComparison, SandboxCompareOutcome } from '../../data/sandbo
 
 function outcomeColor(o: SandboxCompareOutcome): 'success' | 'error' | 'warning' {
   if (o === 'MATCH') return 'success'
-  if (o === 'MISMATCH') return 'error'
-  return 'warning'
+  if (o === 'REVIEW') return 'warning'
+  return 'error'
 }
 
+const COMPARE_FIELD_ORDER = ['title', 'brand', 'model', 'pack', 'upc', 'image'] as const
+
 function outcomeLabel(o: SandboxCompareOutcome): string {
-  if (o === 'MATCH') return 'Match'
-  if (o === 'MISMATCH') return 'No match'
-  return 'Review'
+  if (o === 'MATCH') return 'MATCH'
+  if (o === 'REVIEW') return 'NEEDS REVIEW'
+  return 'NO MATCH'
 }
 
 function looksLikeUrl(value: string): boolean {
@@ -33,10 +35,10 @@ function rowBg(outcome: SandboxCompareOutcome, isDark: boolean): string | undefi
   if (outcome === 'MATCH') {
     return isDark ? 'rgba(34, 197, 94, 0.08)' : 'rgba(34, 197, 94, 0.1)'
   }
-  if (outcome === 'MISMATCH') {
-    return isDark ? 'rgba(239, 68, 68, 0.1)' : 'rgba(239, 68, 68, 0.08)'
+  if (outcome === 'REVIEW') {
+    return isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(245, 158, 11, 0.1)'
   }
-  return isDark ? 'rgba(245, 158, 11, 0.08)' : 'rgba(245, 158, 11, 0.1)'
+  return isDark ? 'rgba(239, 68, 68, 0.1)' : 'rgba(239, 68, 68, 0.08)'
 }
 
 type SandboxQcComparisonsProps = {
@@ -45,15 +47,12 @@ type SandboxQcComparisonsProps = {
 }
 
 export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcComparisonsProps) {
-  const summary = comparisons.reduce(
-    (acc, c) => {
-      if (c.outcome === 'MATCH') acc.match += 1
-      else if (c.outcome === 'MISMATCH') acc.mismatch += 1
-      else acc.review += 1
-      return acc
-    },
-    { match: 0, mismatch: 0, review: 0 },
-  )
+  const shown = COMPARE_FIELD_ORDER.flatMap((key) => {
+    const field = comparisons.find((item) => item.key === key)
+    return field ? [field] : []
+  })
+  const allMatch = shown.length === COMPARE_FIELD_ORDER.length && shown.every((field) => field.outcome === 'MATCH')
+  const needsReview = shown.some((field) => field.outcome === 'REVIEW')
 
   return (
     <Paper
@@ -82,28 +81,14 @@ export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcCompariso
         }}
       >
         <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em' }}>
-          QC COMPARISONS · {comparisons.length} CHECKS
+          QC COMPARISONS · {shown.length} CHECKS
         </Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-          <Chip
-            size="small"
-            label={`Match ${summary.match}`}
-            color="success"
-            sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
-          />
-          <Chip
-            size="small"
-            label={`No match ${summary.mismatch}`}
-            color="error"
-            sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
-          />
-          <Chip
-            size="small"
-            label={`Review ${summary.review}`}
-            color="warning"
-            sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
-          />
-        </Box>
+        <Chip
+          size="small"
+          label={allMatch ? 'MATCH' : needsReview ? 'NEEDS REVIEW' : 'NO MATCH'}
+          color={allMatch ? 'success' : needsReview ? 'warning' : 'error'}
+          sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
+        />
       </Box>
       <Box sx={{ overflow: 'auto', minHeight: 0, flex: 1 }}>
         <Table size="small" stickyHeader>
@@ -120,7 +105,7 @@ export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcCompariso
             </TableRow>
           </TableHead>
           <TableBody>
-            {comparisons.map((field) => (
+            {shown.map((field) => (
               <TableRow key={field.key} sx={{ bgcolor: rowBg(field.outcome, isDark) }}>
                 <TableCell sx={{ fontSize: '11px', fontWeight: 700, verticalAlign: 'top' }}>{field.label}</TableCell>
                 <TableCell
