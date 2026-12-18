@@ -1,3 +1,12 @@
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const require = createRequire(import.meta.url)
+const packEngine = require(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '../../ResearchData/universalAmazonPackSizeEngine.js'),
+)
+
 /**
  * @param {string} asin
  * @param {string} marketplaceId
@@ -30,7 +39,8 @@ export function normalizeAmazonListing(asin, marketplaceId, catalogJson) {
 
   const attributes = root.attributes && typeof root.attributes === 'object' ? root.attributes : {}
   const modelNumber = pickAttribute(attributes, ['model_number', 'part_number', 'manufacturer_part_number'])
-  const packSize = pickAttribute(attributes, ['number_of_items', 'item_package_quantity']) || '1'
+  const packAnalysis = extractPackSizeFromCatalog({ asin, title, brand, attributes })
+  const packSize = packAnalysis.packSize
   const priceUsd = pickPriceUsd(attributes, summary)
 
   return {
@@ -48,9 +58,59 @@ export function normalizeAmazonListing(asin, marketplaceId, catalogJson) {
       marketplaceId,
       listingStatus: pickString(summary.status) || 'Unknown',
       priceUsd,
+      packSizeConfidence: packAnalysis.confidence,
+      packSizeMethods: packAnalysis.methods,
+      packSizeEngineVersion: packAnalysis.engineVersion,
       spApi: root,
     },
   }
+}
+
+/**
+ * Flatten SP-API attribute nodes and run the ResearchData pack-size engine.
+ * @param {{ asin: string, title: string, brand: string, attributes: object }} catalogFields
+ */
+function extractPackSizeFromCatalog({ asin, title, brand, attributes }) {
+  const size = pickAttribute(attributes, ['size'])
+  const itemPackageQty = pickAttribute(attributes, ['item_package_quantity'])
+  const numberOfItems = pickAttribute(attributes, ['number_of_items'])
+  const unitCount = pickAttribute(attributes, ['unit_count'])
+
+  const packageQuantity = parsePositiveInt(itemPackageQty)
+  const numberOfItemsNum = parsePositiveInt(numberOfItems)
+
+  const analysis = packEngine.analyzeAmazonListing({
+    success: true,
+    asin,
+    title,
+    brand: brand === '—' ? '' : brand,
+    size: size || null,
+    packageQuantity,
+    numberOfItems: numberOfItemsNum,
+    unitCount: unitCount || null,
+    specs: {
+      item_package_quantity: itemPackageQty || null,
+      number_of_items: numberOfItems || null,
+      unit_count: unitCount || null,
+      size: size || null,
+    },
+  })
+
+  const summary = analysis.summary ?? {}
+  const amazon = analysis.amazon ?? {}
+
+  return {
+    packSize: String(summary.packSize ?? 1),
+    confidence: summary.confidence ?? 0,
+    methods: Array.isArray(summary.methods) ? summary.methods.join(',') : '',
+    engineVersion: amazon.engineVersion ?? packEngine.ENGINE_VERSION ?? '',
+  }
+}
+
+function parsePositiveInt(value) {
+  if (value == null || value === '') return null
+  const n = Number.parseInt(String(value), 10)
+  return Number.isFinite(n) && n >= 1 ? n : null
 }
 
 function pickPriceUsd(attributes, summary) {
@@ -74,7 +134,7 @@ function pickIdentifier(list, type) {
   return pickString(found?.identifier)
 }
 
-function pickAttribute(attributes, keys) {
+export function pickAttribute(attributes, keys) {
   for (const key of keys) {
     const node = attributes[key]
     if (!node) continue

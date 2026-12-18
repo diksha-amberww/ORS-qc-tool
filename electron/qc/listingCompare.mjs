@@ -1,3 +1,6 @@
+import { compareBrandNames } from './brandCompare.mjs'
+import { compareModelNumbers } from './modelCompare.mjs'
+
 const DEFAULT_PRICE_VARIANCE_PERCENT = 15
 
 function normalizeLoose(value) {
@@ -51,16 +54,20 @@ function exactCompareOutcome(source, target) {
   return normalizeLoose(source) === normalizeLoose(target) ? 'MATCH' : 'MISMATCH'
 }
 
-function isBrandAliasMatch(vendorBrand, amazonBrand, aliases) {
-  const vendor = String(vendorBrand).trim()
-  const amazon = String(amazonBrand).trim()
-  if (!vendor || !amazon || !Array.isArray(aliases) || aliases.length === 0) return false
-  return aliases.some(
-    (row) => String(row.vendorBrand ?? '').trim() === vendor && String(row.amazonBrand ?? '').trim() === amazon,
-  )
+/** Strip leading zeros for UPC compare only — does not alter displayed/stored values. */
+function normalizeUpcForCompare(value) {
+  const raw = String(value ?? '').trim()
+  if (!raw || raw === '—') return ''
+  const stripped = raw.replace(/^0+/, '')
+  return stripped === '' ? '0' : stripped
 }
 
-function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, brandAliases) {
+function upcCompareOutcome(source, target) {
+  if (!source || source === '—' || !target || target === '—') return 'REVIEW'
+  return normalizeUpcForCompare(source) === normalizeUpcForCompare(target) ? 'MATCH' : 'MISMATCH'
+}
+
+function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, brandCompanyTable, extras = {}) {
   switch (key) {
     case 'title': {
       const sim = titleSimilarityPercent(sourceValue, targetValue)
@@ -69,21 +76,29 @@ function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, bran
       return 'MISMATCH'
     }
     case 'image': {
+      if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
       const sim = imageSimilarityPercent(sourceValue, targetValue)
       if (sim >= thresholds.imageSimilarityPercent) return 'MATCH'
       if (sim >= Math.round(thresholds.imageSimilarityPercent * 0.65)) return 'REVIEW'
       return 'MISMATCH'
     }
+    case 'model':
+      return compareModelNumbers(
+        sourceValue,
+        targetValue,
+        extras.vendorTitle,
+        extras.amazonBrand,
+      ).outcome
     case 'price': {
       const variance = priceVariancePercent(sourceValue, targetValue)
       if (variance <= DEFAULT_PRICE_VARIANCE_PERCENT) return 'MATCH'
       if (variance <= DEFAULT_PRICE_VARIANCE_PERCENT + 10) return 'REVIEW'
       return 'MISMATCH'
     }
-    case 'brand': {
-      if (isBrandAliasMatch(sourceValue, targetValue, brandAliases)) return 'MATCH'
-      return exactCompareOutcome(sourceValue, targetValue)
-    }
+    case 'brand':
+      return compareBrandNames(sourceValue, targetValue, brandCompanyTable).outcome
+    case 'upc':
+      return upcCompareOutcome(sourceValue, targetValue)
     default:
       return exactCompareOutcome(sourceValue, targetValue)
   }
@@ -100,9 +115,27 @@ function isBlank(value) {
   return v === '' || v === '—' || v === '---' || v.toLowerCase() === 'n/a'
 }
 
-function requiredFieldOutcome(key, sourceValue, targetValue, thresholds, brandAliases) {
+function requiredFieldOutcome(key, sourceValue, targetValue, thresholds, brandCompanyTable, extras = {}) {
+  if (key === 'brand') {
+    return compareBrandNames(sourceValue, targetValue, brandCompanyTable).outcome
+  }
+  if (key === 'model') {
+    return compareModelNumbers(
+      sourceValue,
+      targetValue,
+      extras.vendorTitle,
+      extras.amazonBrand,
+    ).outcome
+  }
   if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
-  const outcome = comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, brandAliases)
+  const outcome = comparisonOutcomeForKey(
+    key,
+    sourceValue,
+    targetValue,
+    thresholds,
+    brandCompanyTable,
+    extras,
+  )
   return outcome === 'MATCH' ? 'MATCH' : 'MISMATCH'
 }
 
@@ -119,9 +152,9 @@ function pickRow(row, ...keys) {
  * @param {object} amazonExtract
  * @param {Record<string, string>} row
  * @param {object} thresholds
- * @param {Array<{ amazonBrand: string, vendorBrand: string }>} brandAliases
+ * @param {Array<{ brand: string, company: string, parentCompany: string }>} brandCompanyTable
  */
-export function compareListings(vendorExtract, amazonExtract, row, thresholds, brandAliases = []) {
+export function compareListings(vendorExtract, amazonExtract, row, thresholds, brandCompanyTable = []) {
   const fields = [
     ['title', 'Title', vendorExtract.title, amazonExtract.title],
     ['brand', 'Brand Name', vendorExtract.brand, amazonExtract.brand],
@@ -131,16 +164,42 @@ export function compareListings(vendorExtract, amazonExtract, row, thresholds, b
     ['image', 'Image', vendorExtract.imageUrl, amazonExtract.imageUrl],
   ]
 
-  const comparisons = fields.map(([key, label, sourceValue, targetValue]) => ({
-    key,
-    label,
-    sourceValue: String(sourceValue ?? ''),
-    targetValue: String(targetValue ?? ''),
-    outcome:
-      key === 'pack' && isBlank(sourceValue)
-        ? 'REVIEW'
-        : requiredFieldOutcome(key, sourceValue, targetValue, thresholds, brandAliases),
-  }))
+  const extras = {
+    vendorTitle: vendorExtract.title,
+    amazonBrand: amazonExtract.brand,
+  }
+
+  const comparisons = fields.map(([key, label, sourceValue, targetValue]) => {
+    const brandResult =
+      key === 'brand' ? compareBrandNames(sourceValue, targetValue, brandCompanyTable) : null
+    const modelResult =
+      key === 'model'
+        ? compareModelNumbers(sourceValue, targetValue, extras.vendorTitle, extras.amazonBrand)
+        : null
+    const missingImage = key === 'image' && (isBlank(sourceValue) || isBlank(targetValue))
+    return {
+      key,
+      label,
+      sourceValue: String(sourceValue ?? ''),
+      targetValue: String(targetValue ?? ''),
+      outcome:
+        key === 'pack' && isBlank(sourceValue)
+          ? 'REVIEW'
+          : brandResult
+            ? brandResult.outcome
+            : modelResult
+              ? modelResult.outcome
+              : requiredFieldOutcome(
+                  key,
+                  sourceValue,
+                  targetValue,
+                  thresholds,
+                  brandCompanyTable,
+                  extras,
+                ),
+      reason: brandResult?.reason ?? modelResult?.reason ?? (missingImage ? 'missing image' : undefined),
+    }
+  })
 
   const sku = vendorExtract.sku || pickRow(row, 'part_sku', 'sku') || 'SKU-UNKNOWN'
   const asin = amazonExtract.asin || pickRow(row, 'asin')

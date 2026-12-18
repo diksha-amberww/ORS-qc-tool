@@ -1,15 +1,11 @@
 import type { BrandAliasPair } from '../types/brandAlias'
+import { compareBrandNames } from './brandCompanyMatch'
 
-/** True only when an exact saved pair matches vendor (source) and Amazon (target) brands. */
+/** True when brand QC resolves to MATCH (exact name or saved vendor/Amazon pair). */
 export function isBrandAliasMatch(
   vendorBrand: string,
   amazonBrand: string,
   aliases: readonly BrandAliasPair[],
 ): boolean {
-  const vendor = vendorBrand.trim()
-  const amazon = amazonBrand.trim()
-  if (!vendor || !amazon || aliases.length === 0) return false
-  return aliases.some(
-    (row) => row.vendorBrand.trim() === vendor && row.amazonBrand.trim() === amazon,
-  )
+  return compareBrandNames(vendorBrand, amazonBrand, aliases).outcome === 'MATCH'
 }

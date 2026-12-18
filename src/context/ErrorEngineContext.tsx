@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { runErrorEngineRecovery } from '../errorEngine/recoveryOrchestrator'
+import { shouldRecoverVendorSession } from '../errorEngine/scrapeErrorPolicy'
 import { ScrapeOperationError, type ErrorEnginePhase } from '../errorEngine/types'
 import { cancelVendorSession, reloginVendorSession } from '../services/errorEngine/errorEngineApi'
 import { useLogs } from './LogsContext'
@@ -60,7 +61,7 @@ export function ErrorEngineProvider({ children }: { children: ReactNode }) {
               retryable: true,
             })
 
-      if (!scrapeError.retryable) {
+      if (!scrapeError.retryable || !shouldRecoverVendorSession(scrapeError.kind)) {
         appendLog({
           category: 'ERROR',
           message: 'Non-retryable scrape error',

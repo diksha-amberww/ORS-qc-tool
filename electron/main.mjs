@@ -4,6 +4,7 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow } from 'electron'
 import { registerCredentialsIpc } from './credentialsIpc.mjs'
+import { registerQcLiveOutputIpc } from './qcLiveOutputIpc.mjs'
 import { registerErrorEngineIpc } from './errorEngineIpc.mjs'
 import { registerVendorSessionIpc } from './vendorSessionIpc.mjs'
 import { registerQcExportIpc } from './qcExportIpc.mjs'
@@ -183,6 +184,7 @@ app.on('web-contents-created', (_event, contents) => {
 app.whenReady().then(async () => {
   try {
     registerCredentialsIpc()
+    registerQcLiveOutputIpc()
     registerQcIpc()
     registerQcExportIpc()
     registerCustomExportIpc()

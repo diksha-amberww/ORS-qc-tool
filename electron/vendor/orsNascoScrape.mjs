@@ -35,6 +35,21 @@ export function orsNascoProductUrl(sku) {
   return `${PRODUCT_URL_PREFIX}${encodeURIComponent(sku)}`
 }
 
+/** Map product-page HTTP failures. 404 is a missing listing, not a dead session. */
+export function classifyOrsNascoProductHttpError(status, pageUrl) {
+  const error = `Product page ${pageUrl} returned HTTP ${status}.`
+  if (status === 404 || status === 410) {
+    return { ok: false, kind: 'not_found', error }
+  }
+  if (status === 401 || status === 403) {
+    return { ok: false, kind: 'authentication', error }
+  }
+  if (status === 429) {
+    return { ok: false, kind: 'blocked', error }
+  }
+  return { ok: false, kind: 'network', error }
+}
+
 /**
  * "Standard Pack: <number> <unit1> / <unit2>".
  * Pack size is the number before unit1. Units are stored as written.
@@ -224,11 +239,7 @@ export async function orsNascoScrapeListing(ctx) {
   }
 
   if (!response.ok) {
-    return {
-      ok: false,
-      kind: 'network',
-      error: `Product page ${pageUrl} returned HTTP ${response.status}.`,
-    }
+    return classifyOrsNascoProductHttpError(response.status, pageUrl)
   }
 
   const html = await response.text()

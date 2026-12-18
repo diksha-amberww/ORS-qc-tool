@@ -18,6 +18,8 @@ export type QcComparisonField = {
   sourceValue: string
   targetValue: string
   outcome?: 'MATCH' | 'MISMATCH' | 'REVIEW'
+  /** Human-readable why this field matched / failed / needs review. */
+  reason?: string
 }
 
 /**

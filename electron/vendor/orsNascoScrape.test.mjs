@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { parseOrsNascoProductHtml, parseStandardPack, standardPackTextFromPrice } from './orsNascoScrape.mjs'
+import {
+  classifyOrsNascoProductHttpError,
+  parseOrsNascoProductHtml,
+  parseStandardPack,
+  standardPackTextFromPrice,
+} from './orsNascoScrape.mjs'
 
 const fixture = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), '../../HTML/response.html'),
@@ -126,4 +131,21 @@ test('parses Standard Pack formats without guessing', () => {
   assert.equal(bad.standardPack, '1 per box')
   assert.equal(bad.packNeedsReview, true)
   assert.equal(parseStandardPack('').packNeedsReview, true)
+})
+
+test('treats HTTP 404 as a missing product, not a network/session failure', () => {
+  const pageUrl = 'https://www.orsnasco.com/product/305-874751-1003'
+  const missing = classifyOrsNascoProductHttpError(404, pageUrl)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.kind, 'not_found')
+  assert.match(missing.error, /HTTP 404/)
+
+  const auth = classifyOrsNascoProductHttpError(401, pageUrl)
+  assert.equal(auth.kind, 'authentication')
+
+  const blocked = classifyOrsNascoProductHttpError(429, pageUrl)
+  assert.equal(blocked.kind, 'blocked')
+
+  const server = classifyOrsNascoProductHttpError(503, pageUrl)
+  assert.equal(server.kind, 'network')
 })

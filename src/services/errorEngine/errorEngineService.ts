@@ -39,6 +39,7 @@ export function normalizeScrapeErrorKind(value: unknown): ScrapeErrorKind {
     'authentication',
     'parse',
     'blocked',
+    'not_found',
     'unknown',
   ]
   if (typeof value === 'string' && allowed.includes(value as ScrapeErrorKind)) {

@@ -37,6 +37,7 @@ export type ListingComparison = {
   sourceValue: string
   targetValue: string
   outcome: QcCompareOutcome
+  reason?: string
 }
 
 export type ListingQcPayload = {

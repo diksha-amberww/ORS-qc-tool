@@ -11,6 +11,7 @@ import {
 import { getQcBatchSession, pauseQcBatch, resumeQcBatch, stopQcBatch } from '../services/qcApi'
 import { ensureVendorLoginBeforeScrape } from '../services/vendorSession/vendorLoginGate'
 import { completeBatchInProcess } from '../services/qc/qcEngineService'
+import { buildFailedQcResult } from '../services/qc/listingQcMapper'
 import { processQcRowForBatch } from '../services/qc/qcRowApi'
 import { useAiUsage } from './AiUsageContext'
 import { useErrorEngine } from './ErrorEngineContext'
@@ -25,6 +26,11 @@ import {
   lockExportSnapshot,
   readExportDraft,
 } from '../utils/customExportDraft'
+import {
+  clearLiveOutputHistory,
+  loadLiveOutputHistory,
+  saveLiveOutputHistory,
+} from '../services/qcLiveOutputApi'
 
 export type StartQcPayload = {
   sessionId: string
@@ -32,18 +38,28 @@ export type StartQcPayload = {
 
 type BatchDemoContextValue = {
   total: number
+  /** Index into `completed` where the current/last batch started (history before this is preserved). */
+  batchOrigin: number
+  /** Rows finished in the current/last batch (`completed.length - batchOrigin`). */
+  batchCompletedCount: number
   completed: QcResult[]
   status: QcProcessStatus
   running: boolean
   startedAt: number | null
   currentBatchLabel: string | null
   hasBatchQueue: boolean
+  /** False until persisted Live Output history has been loaded (or failed open). */
+  historyReady: boolean
   start: (payload: StartQcPayload) => Promise<void>
+  /** Publish a finished Sandbox single-run into Live Output (appends; stops any in-flight batch). */
+  recordSandboxResult: (result: QcResult) => Promise<void>
   pause: () => Promise<void>
   resume: () => Promise<void>
   stop: () => Promise<void>
   reset: () => Promise<void>
 }
+
+const PERSIST_DEBOUNCE_MS = 400
 
 const BatchDemoContext = createContext<BatchDemoContextValue | null>(null)
 
@@ -53,16 +69,25 @@ function formatVerdictLabel(verdict: string): string {
   return verdict.replace(/_/g, ' ')
 }
 
+/** Stable unique row id so repeated SKUs never collide in Live Output / React keys. */
+function withUniqueLiveOutputId(result: QcResult, seq: number): QcResult {
+  const base = (result.id || 'row').trim() || 'row'
+  const stamp = `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 9)}`
+  return { ...result, id: `${base}__${stamp}` }
+}
+
 export function BatchDemoProvider({ children }: { children: ReactNode }) {
   const { appendLog } = useLogs()
   const { recordUsage } = useAiUsage()
   const { settings } = useSettings()
-  const { aliasPairs } = useBrandAliases()
+  const { brandCompanyTable, aliasPairs, autoAcceptExactBrandMatchFromQc } = useBrandAliases()
   const [completed, setCompleted] = useState<QcResult[]>([])
   const [total, setTotal] = useState(0)
+  const [batchOrigin, setBatchOrigin] = useState(0)
   const [status, setStatus] = useState<QcProcessStatus>('idle')
   const [startedAt, setStartedAt] = useState<number | null>(null)
   const [currentBatchLabel, setCurrentBatchLabel] = useState<string | null>(null)
+  const [historyReady, setHistoryReady] = useState(false)
   const runSeqRef = useRef(0)
   const batchLabelRef = useRef<string | null>(null)
   const prevStatusRef = useRef<QcProcessStatus>(status)
@@ -72,8 +97,74 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
   const statusRef = useRef<QcProcessStatus>(status)
   statusRef.current = status
   const processingRowRef = useRef(false)
+  const batchOriginRef = useRef(0)
+  batchOriginRef.current = batchOrigin
+  const completedRef = useRef(completed)
+  completedRef.current = completed
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const persistGenRef = useRef(0)
   const { handleScrapeFailure, isRecovering, resetRecoveryUi } = useErrorEngine()
   const running = status === 'running'
+  const batchCompletedCount = Math.max(0, completed.length - batchOrigin)
+
+  useEffect(() => {
+    let cancelled = false
+    void loadLiveOutputHistory().then((result) => {
+      if (cancelled) return
+      const snapshot = result.snapshot
+      if (snapshot && snapshot.completed.length > 0) {
+        const memory = completedRef.current
+        // Never clobber rows already appended while the async load was in flight.
+        let merged = snapshot.completed
+        if (memory.length > 0) {
+          const seen = new Set(memory.map((row) => row.id))
+          const fromDisk = snapshot.completed.filter((row) => !seen.has(row.id))
+          merged = fromDisk.length === 0 ? memory : [...fromDisk, ...memory]
+        }
+        setCompleted(merged)
+        if (statusRef.current !== 'running' && statusRef.current !== 'paused') {
+          setBatchOrigin(merged.length)
+          batchOriginRef.current = merged.length
+          setTotal(0)
+        }
+        runSeqRef.current = Math.max(runSeqRef.current, snapshot.runSeq)
+        if (!batchLabelRef.current) {
+          batchLabelRef.current = snapshot.currentBatchLabel
+          setCurrentBatchLabel(snapshot.currentBatchLabel)
+        }
+        setStartedAt((prev) => prev ?? snapshot.startedAt)
+        if (statusRef.current === 'idle') {
+          prevStatusRef.current = 'done'
+          setStatus('done')
+        }
+      }
+      setHistoryReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!historyReady) return
+    // Empty snapshots are written only by reset() — never auto-persist [] over a real history.
+    if (completed.length === 0) return
+    if (persistTimerRef.current) clearTimeout(persistTimerRef.current)
+    const gen = persistGenRef.current
+    persistTimerRef.current = setTimeout(() => {
+      persistTimerRef.current = null
+      if (gen !== persistGenRef.current) return
+      void saveLiveOutputHistory({
+        completed,
+        runSeq: runSeqRef.current,
+        currentBatchLabel: batchLabelRef.current,
+        startedAt,
+      })
+    }, PERSIST_DEBOUNCE_MS)
+    return () => {
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current)
+    }
+  }, [historyReady, completed, startedAt, currentBatchLabel])
 
   const reset = useCallback(async () => {
     const sessionId = sessionIdRef.current
@@ -83,10 +174,16 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     ) {
       await stopQcBatch({ sessionId })
     }
+    persistGenRef.current += 1
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current)
+      persistTimerRef.current = null
+    }
     setCompleted([])
     queueRef.current = []
     sessionIdRef.current = null
     setTotal(0)
+    setBatchOrigin(0)
     prevStatusRef.current = 'idle'
     setStatus('idle')
     setStartedAt(null)
@@ -95,6 +192,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     sessionReadyRef.current = false
     resetRecoveryUi()
     clearExportLockSnapshot()
+    await clearLiveOutputHistory()
     appendLog({ category: 'SYSTEM', message: 'QC workspace reset' })
   }, [appendLog, resetRecoveryUi])
 
@@ -131,13 +229,16 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
 
       queueRef.current = session.rows
       sessionIdRef.current = payload.sessionId
+      const origin = completedRef.current.length
+      setBatchOrigin(origin)
+      batchOriginRef.current = origin
       setTotal(session.rows.length)
 
       runSeqRef.current += 1
       const label = `QC-${String(runSeqRef.current).padStart(3, '0')}`
       batchLabelRef.current = label
       setCurrentBatchLabel(label)
-      setCompleted([])
+      // Keep prior Live Output rows; new batch results append after `origin`.
       setStartedAt(Date.now())
       prevStatusRef.current = 'running'
       setStatus('running')
@@ -220,6 +321,38 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     setStatus('stopped')
   }, [appendLog])
 
+  const recordSandboxResult = useCallback(async (result: QcResult) => {
+    const sessionId = sessionIdRef.current
+    if (
+      sessionId &&
+      (statusRef.current === 'running' || statusRef.current === 'paused')
+    ) {
+      await stopQcBatch({ sessionId })
+    }
+
+    queueRef.current = []
+    sessionIdRef.current = null
+    sessionReadyRef.current = false
+    processingRowRef.current = false
+    resetRecoveryUi()
+
+    runSeqRef.current += 1
+    const label = `SBX-${String(runSeqRef.current).padStart(3, '0')}`
+    batchLabelRef.current = label
+    setCurrentBatchLabel(label)
+    const origin = completedRef.current.length
+    setBatchOrigin(origin)
+    batchOriginRef.current = origin
+    const unique = withUniqueLiveOutputId(result, runSeqRef.current)
+    setCompleted((prev) => [...prev, unique])
+    setTotal(1)
+    setStartedAt(Date.now())
+    // Avoid Upload-style running→done side effects; Sandbox already logged locally.
+    prevStatusRef.current = 'done'
+    setStatus('done')
+    clearExportLockSnapshot()
+  }, [resetRecoveryUi])
+
   useEffect(() => {
     const prev = prevStatusRef.current
     prevStatusRef.current = status
@@ -257,7 +390,9 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     if (status !== 'running') return
     if (total <= 0) return
     if (isRecovering || processingRowRef.current) return
-    if (completed.length >= total) {
+    const origin = batchOrigin
+    const batchDone = Math.max(0, completed.length - origin)
+    if (batchDone >= total) {
       setStatus('done')
       return
     }
@@ -269,7 +404,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
       await new Promise((resolve) => window.setTimeout(resolve, TICK_MS))
       if (cancelled || statusRef.current !== 'running') return
 
-      const rowIndex = completed.length
+      const rowIndex = Math.max(0, completed.length - origin)
       const row = queueRef.current[rowIndex]
       if (!row) return
 
@@ -281,7 +416,8 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
           headless: settings.headlessScraping,
           batchLabel: label,
           settings,
-          brandAliases: aliasPairs,
+          brandAliases: brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+          brandCompanyTable,
           loginGateRefs: { sessionReady: sessionReadyRef },
           appendLog,
         })
@@ -296,35 +432,40 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
         if (inTok > 0 || outTok > 0) {
           recordUsage(inTok, outTok)
         }
-        setCompleted((prev) => [...prev, result])
+        const unique = withUniqueLiveOutputId(result, runSeqRef.current * 1000 + nextCount)
+        const brandField = unique.comparisons.find((c) => c.key === 'brand')
+        if (brandField) {
+          autoAcceptExactBrandMatchFromQc(brandField.sourceValue, brandField.targetValue)
+        }
+        setCompleted((prev) => [...prev, unique])
 
         appendLog({
           category: 'SCRAPING',
           message: `Vendor listing scraped for ${sku}`,
           detail: settings.headlessScraping
-            ? result.id
-            : `${result.id} · visible browser`,
+            ? unique.id
+            : `${unique.id} · visible browser`,
           batchLabel: label,
         })
         appendLog({
           category: 'SCRAPING',
           message: `Amazon SP-API listing loaded`,
-          detail: result.identity.find((f) => f.key === 'listing_id')?.value ?? result.id,
+          detail: unique.identity.find((f) => f.key === 'listing_id')?.value ?? unique.id,
           batchLabel: label,
         })
         appendLog({
           category: 'AI',
           message: `Model comparison finished for ${sku}`,
-          detail: `${result.inputTokens ?? 0} in / ${result.outputTokens ?? 0} out`,
+          detail: `${unique.inputTokens ?? 0} in / ${unique.outputTokens ?? 0} out`,
           batchLabel: label,
         })
 
-        const verdictLabel = formatVerdictLabel(result.verdict)
-        if (result.verdict === 'FAIL') {
-          const nextCompleted = [...completed, result]
+        const verdictLabel = formatVerdictLabel(unique.verdict)
+        if (unique.verdict === 'FAIL') {
+          const nextCompleted = [...completed, unique]
           emitQcErrorNotification({
             batchLabel: label ?? null,
-            completed: nextCompleted,
+            completed: nextCompleted.slice(origin),
             total,
             status: statusRef.current,
             startedAt: startedAt,
@@ -336,7 +477,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
             detail: `${nextCount}/${total} · ${verdictLabel}`,
             batchLabel: label,
           })
-        } else if (result.verdict === 'MANUAL_REVIEW') {
+        } else if (unique.verdict === 'MANUAL_REVIEW') {
           appendLog({
             category: 'WARNING',
             message: `Manual review required — ${sku}`,
@@ -357,7 +498,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
           const detail = error instanceof Error ? error.message : 'Scrape failed'
           emitQcErrorNotification({
             batchLabel: label ?? null,
-            completed,
+            completed: completed.slice(origin),
             total,
             status: statusRef.current,
             startedAt,
@@ -379,7 +520,21 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
         })
         if (recovered) {
           sessionReadyRef.current = true
+          return
         }
+        const detail = error instanceof Error ? error.message : 'Scrape failed'
+        const sku = String(row.part_sku ?? row.sku ?? 'SKU-UNKNOWN')
+        const failed = withUniqueLiveOutputId(
+          buildFailedQcResult(row, detail),
+          runSeqRef.current * 1000 + rowIndex + 1,
+        )
+        setCompleted((prev) => [...prev, failed])
+        appendLog({
+          category: 'ERROR',
+          message: `QC row skipped — ${sku}`,
+          detail,
+          batchLabel: label,
+        })
       } finally {
         processingRowRef.current = false
       }
@@ -395,6 +550,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     status,
     completed.length,
     total,
+    batchOrigin,
     completed,
     startedAt,
     isRecovering,
@@ -402,6 +558,8 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     recordUsage,
     settings,
     aliasPairs,
+    brandCompanyTable,
+    autoAcceptExactBrandMatchFromQc,
     handleScrapeFailure,
     pause,
     resume,
@@ -410,13 +568,17 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       total,
+      batchOrigin,
+      batchCompletedCount,
       completed,
       status,
       running,
       startedAt,
       currentBatchLabel,
       hasBatchQueue: total > 0,
+      historyReady,
       start,
+      recordSandboxResult,
       pause,
       resume,
       stop,
@@ -424,12 +586,16 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
     }),
     [
       total,
+      batchOrigin,
+      batchCompletedCount,
       completed,
       status,
       running,
       startedAt,
       currentBatchLabel,
+      historyReady,
       start,
+      recordSandboxResult,
       pause,
       resume,
       stop,

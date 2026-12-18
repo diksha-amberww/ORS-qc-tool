@@ -1,3 +1,4 @@
+import { isRetryableScrapeKind } from '../../errorEngine/scrapeErrorPolicy'
 import { templateScrapeFailureFromRow } from '../../errorEngine/templateScrapeMarkers'
 import { ScrapeOperationError } from '../../errorEngine/types'
 import type { AppSettings } from '../../types/settings'
@@ -48,7 +49,7 @@ export async function scrapeProductForRow(
       kind: result.kind,
       message: result.error,
       sku: String(row.part_sku ?? row.sku ?? ''),
-      retryable: true,
+      retryable: isRetryableScrapeKind(result.kind),
     })
   }
 }

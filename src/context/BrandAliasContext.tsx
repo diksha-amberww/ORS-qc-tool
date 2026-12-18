@@ -8,13 +8,27 @@ import {
   type ReactNode,
 } from 'react'
 import type { BrandAlias, BrandAliasPair } from '../types/brandAlias'
-import { loadBrandAliases, saveBrandAliases } from '../utils/brandAliasStorage'
+import { isCaseInsensitiveBrandMatch } from '../utils/brandCompanyMatch'
+import {
+  createEmptyBrandAliasRow,
+  isDuplicateBrandPair,
+  loadBrandAliases,
+  normalizeBrandAliases,
+  saveBrandAliases,
+} from '../utils/brandAliasStorage'
 
 type BrandAliasContextValue = {
   aliases: BrandAlias[]
   /** Saved pairs for QC (no empty rows). */
   aliasPairs: BrandAliasPair[]
+  /** Same as aliasPairs — kept for QC call sites that still use this name. */
+  brandCompanyTable: BrandAliasPair[]
   saveAliases: (rows: BrandAlias[]) => void
+  /**
+   * After QC: normalized-equal brands MATCH and the display pair is auto-saved.
+   * Returns true when the brands normalized to the same letters/digits.
+   */
+  autoAcceptExactBrandMatchFromQc: (vendorBrand: string, amazonBrand: string) => boolean
 }
 
 const BrandAliasContext = createContext<BrandAliasContextValue | null>(null)
@@ -27,7 +41,23 @@ export function BrandAliasProvider({ children }: { children: ReactNode }) {
   }, [aliases])
 
   const saveAliases = useCallback((rows: BrandAlias[]) => {
-    setAliases(rows)
+    setAliases(normalizeBrandAliases(rows))
+  }, [])
+
+  const autoAcceptExactBrandMatchFromQc = useCallback((vendorBrand: string, amazonBrand: string) => {
+    const vendor = String(vendorBrand ?? '').trim()
+    const amazon = String(amazonBrand ?? '').trim()
+    if (!isCaseInsensitiveBrandMatch(vendor, amazon)) return false
+
+    // PORTER CABLE / PORTER-CABLE / DEWALT / DeWalt → MATCH + auto-save display pair.
+    setAliases((prev) => {
+      if (isDuplicateBrandPair(vendor, amazon, prev)) return prev
+      return normalizeBrandAliases([
+        { ...createEmptyBrandAliasRow(), vendorBrand: vendor, amazonBrand: amazon },
+        ...prev,
+      ])
+    })
+    return true
   }, [])
 
   const aliasPairs = useMemo(
@@ -43,9 +73,11 @@ export function BrandAliasProvider({ children }: { children: ReactNode }) {
     () => ({
       aliases,
       aliasPairs,
+      brandCompanyTable: aliasPairs,
       saveAliases,
+      autoAcceptExactBrandMatchFromQc,
     }),
-    [aliases, aliasPairs, saveAliases],
+    [aliases, aliasPairs, saveAliases, autoAcceptExactBrandMatchFromQc],
   )
 
   return <BrandAliasContext.Provider value={value}>{children}</BrandAliasContext.Provider>

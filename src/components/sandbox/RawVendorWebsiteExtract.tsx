@@ -2,6 +2,7 @@ import { memo } from 'react'
 import { RawExtractPanel } from './RawExtractPanel'
 
 const COMPARE_FIELDS = [
+  ['sku', 'sku'],
   ['title', 'title'],
   ['brandName', 'brand'],
   ['modelNumber', 'modelNumber'],

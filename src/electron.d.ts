@@ -35,6 +35,19 @@ export interface ElectronCredentialsBridge {
   encryptionAvailable: () => Promise<boolean>
 }
 
+export type QcLiveOutputSnapshotPayload = {
+  completed: unknown[]
+  runSeq?: number
+  currentBatchLabel?: string | null
+  startedAt?: number | null
+}
+
+export interface ElectronQcLiveOutputBridge {
+  get: () => Promise<{ ok: true; snapshot: unknown | null }>
+  save: (payload: QcLiveOutputSnapshotPayload) => Promise<{ ok: true } | { ok: false; error: string }>
+  clear: () => Promise<{ ok: true } | { ok: false; error: string }>
+}
+
 export type QcProcessRowRequest = {
   row: InputRow
   rowIndex: number
@@ -42,7 +55,8 @@ export type QcProcessRowRequest = {
   batchLabel?: string
   vendorId: string
   settings: Pick<AppSettings, 'titleSimilarityPercent' | 'imageSimilarityPercent'>
-  brandAliases: BrandAliasPair[]
+  brandCompanyTable?: BrandAliasPair[]
+  brandAliases?: BrandAliasPair[]
 }
 
 export interface ElectronQcBridge {
@@ -120,6 +134,7 @@ export interface ElectronBridge {
   vendorSession?: ElectronVendorSessionBridge
   errorEngine?: ElectronErrorEngineBridge
   credentials?: ElectronCredentialsBridge
+  qcLiveOutput?: ElectronQcLiveOutputBridge
   bitrix24?: ElectronBitrix24Bridge
   export?: ElectronExportBridge
 }

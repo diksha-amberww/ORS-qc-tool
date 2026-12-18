@@ -3,9 +3,12 @@ import type { QcComparisonField, QcIdentityField, QcVerdict } from '../types/qc'
 import { DEFAULT_APP_SETTINGS, type QcThresholdSettings } from '../types/settings'
 import { tokenCostUsd } from '../utils/aiPricing'
 import { demoProductImageUrl } from '../utils/qcImages'
+import { compareBrandNames } from '../utils/brandCompanyMatch'
+import { compareModelNumbers } from '../utils/modelCompare'
 import {
   comparisonOutcomeForKey,
   exactCompareOutcome,
+  upcCompareOutcome,
   type QcCompareOutcome,
   type QcComparisonOptions,
 } from '../utils/qcThresholdComparison'
@@ -268,26 +271,37 @@ export function buildSandboxQcResult(
       targetValue: amazonPrice,
       outcome: thresholdOutcome('price', vendorPrice, amazonPrice, seed, thresholds, options),
     },
-    {
-      key: 'brand',
-      label: 'Brand',
-      sourceValue: vendorExtract.brand,
-      targetValue: asinExtract.brand,
-      outcome: comparisonOutcomeForKey(
-        'brand',
+    (() => {
+      const brandResult = compareBrandNames(
         vendorExtract.brand,
         asinExtract.brand,
-        thresholds,
-        options,
-      ),
-    },
-    {
-      key: 'model',
-      label: 'Model Number',
-      sourceValue: vendorExtract.modelNumber,
-      targetValue: asinExtract.modelNumber,
-      outcome: exactCompareOutcome(vendorExtract.modelNumber, asinExtract.modelNumber),
-    },
+        options?.brandCompanyTable ?? options?.brandAliases ?? [],
+      )
+      return {
+        key: 'brand',
+        label: 'Brand Name',
+        sourceValue: vendorExtract.brand,
+        targetValue: asinExtract.brand,
+        outcome: brandResult.outcome,
+        reason: brandResult.reason,
+      }
+    })(),
+    (() => {
+      const modelResult = compareModelNumbers(
+        vendorExtract.modelNumber,
+        asinExtract.modelNumber,
+        vendorExtract.title,
+        asinExtract.brand,
+      )
+      return {
+        key: 'model',
+        label: 'Model Number',
+        sourceValue: vendorExtract.modelNumber,
+        targetValue: asinExtract.modelNumber,
+        outcome: modelResult.outcome,
+        reason: modelResult.reason,
+      }
+    })(),
     {
       key: 'pack',
       label: 'Pack Size',
@@ -300,7 +314,7 @@ export function buildSandboxQcResult(
       label: 'UPC',
       sourceValue: vendorExtract.upc,
       targetValue: asinExtract.upc,
-      outcome: exactCompareOutcome(vendorExtract.upc, asinExtract.upc),
+      outcome: upcCompareOutcome(vendorExtract.upc, asinExtract.upc),
     },
   ]
 

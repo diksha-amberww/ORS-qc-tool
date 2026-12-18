@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     encryptionAvailable: () => ipcRenderer.invoke('credentials:encryptionAvailable'),
   },
+  qcLiveOutput: {
+    get: () => ipcRenderer.invoke('qcLiveOutput:get'),
+    save: (payload) => ipcRenderer.invoke('qcLiveOutput:save', payload),
+    clear: () => ipcRenderer.invoke('qcLiveOutput:clear'),
+  },
   bitrix24: {
     testConnection: () => ipcRenderer.invoke('bitrix24:testConnection'),
     sendMessage: (payload) => ipcRenderer.invoke('bitrix24:sendMessage', payload),

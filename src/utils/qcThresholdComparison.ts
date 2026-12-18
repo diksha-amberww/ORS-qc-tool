@@ -1,10 +1,14 @@
 import type { BrandAliasPair } from '../types/brandAlias'
 import type { AppSettings, QcThresholdSettings } from '../types/settings'
 import type { QcComparisonField, QcResult, QcVerdict } from '../types/qc'
-import { isBrandAliasMatch } from './brandAliasMatch'
+import { compareBrandNames } from './brandCompanyMatch'
+import { compareModelNumbers } from './modelCompare'
 
 export type QcComparisonOptions = {
+  brandCompanyTable?: readonly BrandAliasPair[]
   brandAliases?: readonly BrandAliasPair[]
+  vendorTitle?: string
+  amazonBrand?: string
 }
 
 export type QcCompareOutcome = 'MATCH' | 'MISMATCH' | 'REVIEW'
@@ -32,6 +36,11 @@ export function titleSimilarityPercent(source: string, target: string): number {
   const setB = new Set(b)
   const matches = a.filter((w) => setB.has(w)).length
   return Math.round((matches / Math.max(a.length, b.length)) * 100)
+}
+
+function isBlank(value: string): boolean {
+  const v = String(value ?? '').trim()
+  return v === '' || v === '—' || v === '---' || v.toLowerCase() === 'n/a'
 }
 
 function picsumSeed(url: string): string {
@@ -66,6 +75,19 @@ export function exactCompareOutcome(source: string, target: string): QcCompareOu
   return normalizeLoose(source) === normalizeLoose(target) ? 'MATCH' : 'MISMATCH'
 }
 
+/** Strip leading zeros for UPC compare only — does not alter displayed/stored values. */
+export function normalizeUpcForCompare(value: string): string {
+  const raw = String(value ?? '').trim()
+  if (!raw || raw === '—') return ''
+  const stripped = raw.replace(/^0+/, '')
+  return stripped === '' ? '0' : stripped
+}
+
+export function upcCompareOutcome(source: string, target: string): QcCompareOutcome {
+  if (!source || source === '—' || !target || target === '—') return 'REVIEW'
+  return normalizeUpcForCompare(source) === normalizeUpcForCompare(target) ? 'MATCH' : 'MISMATCH'
+}
+
 export function comparisonOutcomeForKey(
   key: string,
   sourceValue: string,
@@ -81,11 +103,19 @@ export function comparisonOutcomeForKey(
       return 'MISMATCH'
     }
     case 'image': {
+      if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
       const sim = imageSimilarityPercent(sourceValue, targetValue)
       if (sim >= thresholds.imageSimilarityPercent) return 'MATCH'
       if (sim >= Math.round(thresholds.imageSimilarityPercent * 0.65)) return 'REVIEW'
       return 'MISMATCH'
     }
+    case 'model':
+      return compareModelNumbers(
+        sourceValue,
+        targetValue,
+        options?.vendorTitle,
+        options?.amazonBrand,
+      ).outcome
     case 'price': {
       const variance = priceVariancePercent(sourceValue, targetValue)
       if (variance <= DEFAULT_PRICE_VARIANCE_PERCENT) return 'MATCH'
@@ -93,12 +123,11 @@ export function comparisonOutcomeForKey(
       return 'MISMATCH'
     }
     case 'brand': {
-      const aliases = options?.brandAliases
-      if (aliases?.length && isBrandAliasMatch(sourceValue, targetValue, aliases)) {
-        return 'MATCH'
-      }
-      return exactCompareOutcome(sourceValue, targetValue)
+      const table = options?.brandCompanyTable ?? options?.brandAliases ?? []
+      return compareBrandNames(sourceValue, targetValue, table).outcome
     }
+    case 'upc':
+      return upcCompareOutcome(sourceValue, targetValue)
     default:
       return exactCompareOutcome(sourceValue, targetValue)
   }
@@ -109,6 +138,13 @@ export function deriveVerdictFromComparisons(
   thresholds: QcThresholdSettings,
   options?: QcComparisonOptions,
 ): QcVerdict {
+  const titleField = comparisons.find((field) => field.key === 'title')
+  const brandField = comparisons.find((field) => field.key === 'brand')
+  const compareOptions: QcComparisonOptions = {
+    ...options,
+    vendorTitle: options?.vendorTitle ?? titleField?.sourceValue,
+    amazonBrand: options?.amazonBrand ?? brandField?.targetValue,
+  }
   let hasMismatch = false
   let hasReview = false
   for (const field of comparisons) {
@@ -117,7 +153,7 @@ export function deriveVerdictFromComparisons(
       field.sourceValue,
       field.targetValue,
       thresholds,
-      options,
+      compareOptions,
     )
     if (outcome === 'MISMATCH') hasMismatch = true
     if (outcome === 'REVIEW') hasReview = true

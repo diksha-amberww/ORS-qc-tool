@@ -131,12 +131,19 @@ export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcCompariso
                   <ComparisonValueCell value={field.targetValue} />
                 </TableCell>
                 <TableCell sx={{ verticalAlign: 'top' }}>
-                  <Chip
-                    size="small"
-                    label={outcomeLabel(field.outcome)}
-                    color={outcomeColor(field.outcome)}
-                    sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
-                  />
+                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.35, alignItems: 'flex-start' }}>
+                    <Chip
+                      size="small"
+                      label={outcomeLabel(field.outcome)}
+                      color={outcomeColor(field.outcome)}
+                      sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
+                    />
+                    {field.reason ? (
+                      <Typography sx={{ fontSize: '10px', color: 'text.secondary', lineHeight: 1.35 }}>
+                        {field.reason}
+                      </Typography>
+                    ) : null}
+                  </Box>
                 </TableCell>
               </TableRow>
             ))}

@@ -62,10 +62,19 @@ const bodyCellSx = {
 } as const
 
 export function LiveOutputPage() {
-  const { completed, total, status, pause, resume, stop, reset } = useBatchDemo()
+  const {
+    completed,
+    total,
+    batchCompletedCount,
+    status,
+    pause,
+    resume,
+    stop,
+    reset,
+  } = useBatchDemo()
   const { phase, statusMessage } = useErrorEngine()
   const { settings } = useSettings()
-  const { aliasPairs } = useBrandAliases()
+  const { brandCompanyTable, aliasPairs } = useBrandAliases()
   const { mode } = useAppTheme()
   const isDark = mode === 'dark'
 
@@ -87,7 +96,9 @@ export function LiveOutputPage() {
     return { pass, fail, manual }
   }, [completed])
 
-  const progressTotal = total > 0 ? total : completed.length
+  const isActiveBatch = status === 'running' || status === 'paused'
+  const progressCurrent = isActiveBatch ? batchCompletedCount : completed.length
+  const progressTotal = isActiveBatch && total > 0 ? total : completed.length
 
   /** Newest-first view order — does not mutate `completed`. */
   const displayOrder = useMemo(() => [...completed].reverse(), [completed])
@@ -142,7 +153,7 @@ export function LiveOutputPage() {
             ['Passed', counts.pass, 'success.main'],
             ['Failed', counts.fail, 'error.main'],
             ['Manual review', counts.manual, 'warning.main'],
-            ['Progress', `${completed.length} / ${progressTotal}`, 'text.primary'],
+            ['Progress', `${progressCurrent} / ${progressTotal}`, 'text.primary'],
           ] as const
         ).map(([label, value, color]) => (
           <Paper
@@ -215,7 +226,7 @@ export function LiveOutputPage() {
               )}
               {visibleRows.map((result, rowIndex) => (
                 <TableRow
-                  key={result.id}
+                  key={`${result.id}-${rangeStart + rowIndex}`}
                   hover
                   className="animate-fade-in"
                   onClick={() => openDetail(result)}
@@ -246,7 +257,12 @@ export function LiveOutputPage() {
                   {comparisonColumns.map((col) => (
                     <TableCell key={col.key} sx={bodyCellSx}>
                       <LiveOutputYesNoChip
-                        value={liveOutputCompareYesNo(result, col.key, settings, aliasPairs)}
+                        value={liveOutputCompareYesNo(
+                          result,
+                          col.key,
+                          settings,
+                          brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+                        )}
                       />
                     </TableCell>
                   ))}
@@ -258,7 +274,11 @@ export function LiveOutputPage() {
                       maxWidth: 200,
                     }}
                   >
-                    {liveOutputReason(result, settings, aliasPairs)}
+                    {liveOutputReason(
+                      result,
+                      settings,
+                      brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+                    )}
                   </TableCell>
                   <TableCell align="right" sx={bodyCellSx} onClick={(e) => e.stopPropagation()}>
                     <Button

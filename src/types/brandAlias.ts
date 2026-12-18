@@ -6,3 +6,10 @@ export type BrandAlias = {
 }
 
 export type BrandAliasPair = Pick<BrandAlias, 'amazonBrand' | 'vendorBrand'>
+
+/** @deprecated Prefer BrandAliasPair — kept for call sites still using the company-table name. */
+export type BrandCompanyRow = BrandAlias & {
+  brand?: string
+  company?: string
+  parentCompany?: string
+}

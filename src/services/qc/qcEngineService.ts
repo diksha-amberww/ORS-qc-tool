@@ -131,9 +131,15 @@ export function buildQcResultForRow(
   settings: Pick<AppSettings, keyof AppSettings>,
   brandAliases: readonly BrandAliasPair[],
 ): QcResult {
-  const sandbox = buildSandboxQcResult(row, settings, { brandAliases })
+  const sandbox = buildSandboxQcResult(row, settings, {
+    brandCompanyTable: brandAliases,
+    brandAliases,
+  })
   let result = sandboxQcResultToQcResult(sandbox)
-  result = applyQcThresholdsToResult(result, settings, { brandAliases })
+  result = applyQcThresholdsToResult(result, settings, {
+    brandCompanyTable: brandAliases,
+    brandAliases,
+  })
   return result
 }
 

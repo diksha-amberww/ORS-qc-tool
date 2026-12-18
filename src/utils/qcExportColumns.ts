@@ -106,8 +106,7 @@ function extractUrl(raw: unknown, ...paths: string[]): string {
 export function verdictDisplayLabel(verdict: QcVerdict): string {
   if (verdict === 'PASS') return 'MATCH'
   if (verdict === 'FAIL') return 'NO MATCH'
-  if (verdict === 'MANUAL_REVIEW') return 'NEEDS REVIEW'
-  return verdict.replace(/_/g, ' ')
+  return 'NEEDS REVIEW'
 }
 
 /** Optional columns discovered from QC results (or canonical schema when empty). */

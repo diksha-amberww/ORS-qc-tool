@@ -73,7 +73,11 @@ export async function processQcRow(payload) {
     imageSimilarityPercent:
       Number(settings.imageSimilarityPercent) || DEFAULT_THRESHOLDS.imageSimilarityPercent,
   }
-  const brandAliases = Array.isArray(payload.brandAliases) ? payload.brandAliases : []
+  const brandCompanyTable = Array.isArray(payload.brandCompanyTable)
+    ? payload.brandCompanyTable
+    : Array.isArray(payload.brandAliases)
+      ? payload.brandAliases
+      : []
 
   try {
     const result = compareListings(
@@ -81,7 +85,7 @@ export async function processQcRow(payload) {
       amazonResult.extract,
       row,
       thresholds,
-      brandAliases,
+      brandCompanyTable,
     )
     return { ok: true, result }
   } catch (err) {

@@ -47,16 +47,17 @@ function compareOutcome(
   result: QcResult,
   comparisonKey: string,
   thresholds: QcThresholdSettings,
-  brandAliases: readonly BrandAliasPair[],
+  brandCompanyTable: readonly BrandAliasPair[],
 ): QcCompareOutcome | null {
   const field = result.comparisons.find((c) => c.key === comparisonKey)
   if (!field) return null
+  if (field.outcome) return field.outcome
   return comparisonOutcomeForKey(
     field.key,
     field.sourceValue,
     field.targetValue,
     thresholds,
-    { brandAliases },
+    { brandCompanyTable, brandAliases: brandCompanyTable },
   )
 }
 
@@ -64,18 +65,19 @@ export function liveOutputCompareYesNo(
   result: QcResult,
   comparisonKey: string,
   thresholds: QcThresholdSettings,
-  brandAliases: readonly BrandAliasPair[],
+  brandCompanyTable: readonly BrandAliasPair[],
 ): LiveCompareResult {
-  const outcome = compareOutcome(result, comparisonKey, thresholds, brandAliases)
+  const outcome = compareOutcome(result, comparisonKey, thresholds, brandCompanyTable)
   if (outcome === 'MATCH') return 'YES'
   if (outcome === 'MISMATCH') return 'NO'
+  if (outcome === 'REVIEW') return '—'
   return '—'
 }
 
 export function liveOutputReason(
   result: QcResult,
   thresholds: QcThresholdSettings,
-  brandAliases: readonly BrandAliasPair[],
+  brandCompanyTable: readonly BrandAliasPair[],
 ): string {
   const errorField = result.comparisons.find((c) => c.key === 'error')
   if (errorField?.targetValue?.trim()) {
@@ -87,13 +89,19 @@ export function liveOutputReason(
 
   for (const field of result.comparisons) {
     if (field.key === 'error') continue
-    const outcome = comparisonOutcomeForKey(
-      field.key,
-      field.sourceValue,
-      field.targetValue,
-      thresholds,
-      { brandAliases },
-    )
+    const outcome =
+      field.outcome ??
+      comparisonOutcomeForKey(
+        field.key,
+        field.sourceValue,
+        field.targetValue,
+        thresholds,
+        { brandCompanyTable, brandAliases: brandCompanyTable },
+      )
+    if (field.key === 'brand' && field.reason) {
+      if (outcome === 'MISMATCH') return `FAIL: Brand — ${field.reason}`
+      if (outcome === 'REVIEW') return `NEEDS REVIEW: Brand — ${field.reason}`
+    }
     if (outcome === 'MISMATCH') {
       return `FAIL: ${field.label} Mismatch`
     }

@@ -5,6 +5,7 @@ import type { QcProcessRowResponse } from '../../types/listingExtract'
 import type { AppSettings } from '../../types/settings'
 import type { QcResult } from '../../types/qc'
 import type { InputRow } from '../../utils/inputParse'
+import { isRetryableScrapeKind } from '../../errorEngine/scrapeErrorPolicy'
 import { normalizeScrapeErrorKind } from '../errorEngine/errorEngineService'
 import { scrapeProductForRow } from '../scraping/vendorScrape'
 import { buildQcResultForRow } from './qcEngineService'
@@ -18,6 +19,7 @@ export type ProcessQcRowContext = {
   batchLabel?: string
   settings: AppSettings
   brandAliases: readonly BrandAliasPair[]
+  brandCompanyTable?: readonly BrandAliasPair[]
   loginGateRefs: VendorLoginGateRefs
   appendLog: (input: AppendLogInput) => void
 }
@@ -44,7 +46,8 @@ async function invokeBackendProcessRow(
       titleSimilarityPercent: context.settings.titleSimilarityPercent,
       imageSimilarityPercent: context.settings.imageSimilarityPercent,
     },
-    brandAliases: [...context.brandAliases],
+    brandCompanyTable: [...(context.brandCompanyTable ?? context.brandAliases)],
+    brandAliases: [...(context.brandCompanyTable ?? context.brandAliases)],
   })
 }
 
@@ -73,11 +76,12 @@ export async function processQcRowForBatch(
 
   if (!response.ok) {
     if (response.phase === 'vendor') {
+      const kind = normalizeScrapeErrorKind(response.kind)
       throw new ScrapeOperationError({
-        kind: normalizeScrapeErrorKind(response.kind),
+        kind,
         message: response.error,
         sku: String(row.part_sku ?? row.sku ?? ''),
-        retryable: true,
+        retryable: isRetryableScrapeKind(kind),
       })
     }
     return buildFailedQcResult(row, response.error)
@@ -107,11 +111,12 @@ export async function processQcRowForSandbox(
 
   if (!response.ok) {
     if (response.phase === 'vendor') {
+      const kind = normalizeScrapeErrorKind(response.kind)
       throw new ScrapeOperationError({
-        kind: normalizeScrapeErrorKind(response.kind),
+        kind,
         message: response.error,
         sku: String(row.part_sku ?? row.sku ?? ''),
-        retryable: true,
+        retryable: isRetryableScrapeKind(kind),
       })
     }
     return buildFailedQcResult(row, response.error)

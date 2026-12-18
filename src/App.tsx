@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box } from '@mui/material'
 import { ThemeContextProvider } from './theme'
 import { AiUsageProvider } from './context/AiUsageContext'
@@ -39,10 +39,26 @@ const NAV_KEYS: NavItemKey[] = [
   'bitrix24',
 ]
 
+/** Sandbox → Live handoff: fade out, brief hold, fade in. */
+const SANDBOX_TO_LIVE_FADE_OUT_MS = 320
+const SANDBOX_TO_LIVE_HOLD_MS = 60
+const SANDBOX_TO_LIVE_FADE_IN_MS = 420
+const SANDBOX_TO_LIVE_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
+
 function AppShell() {
   const [activeTab, setActiveTab] = useState<NavItemKey>('upload')
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [contentOpacity, setContentOpacity] = useState(1)
+  const [contentTransitionMs, setContentTransitionMs] = useState(SANDBOX_TO_LIVE_FADE_OUT_MS)
   const { start } = useBatchDemo()
+  const transitionTimersRef = useRef<number[]>([])
+
+  const clearTransitionTimers = useCallback(() => {
+    transitionTimersRef.current.forEach((id) => window.clearTimeout(id))
+    transitionTimersRef.current = []
+  }, [])
+
+  useEffect(() => () => clearTransitionTimers(), [clearTransitionTimers])
 
   const handleStartQc = useCallback(
     async (payload: StartQcPayload) => {
@@ -52,6 +68,33 @@ function AppShell() {
     [start],
   )
 
+  const handleSandboxQcComplete = useCallback(() => {
+    clearTransitionTimers()
+    setContentTransitionMs(SANDBOX_TO_LIVE_FADE_OUT_MS)
+    setContentOpacity(0)
+
+    const switchAt = SANDBOX_TO_LIVE_FADE_OUT_MS + SANDBOX_TO_LIVE_HOLD_MS
+    const fadeOutDone = window.setTimeout(() => {
+      setActiveTab('live')
+      setContentTransitionMs(SANDBOX_TO_LIVE_FADE_IN_MS)
+      // Keep opacity 0 for one paint on Live, then ease in.
+      const fadeInStart = window.setTimeout(() => {
+        setContentOpacity(1)
+      }, 24)
+      transitionTimersRef.current.push(fadeInStart)
+    }, switchAt)
+    transitionTimersRef.current.push(fadeOutDone)
+  }, [clearTransitionTimers])
+
+  const handleSelectTab = useCallback(
+    (tab: NavItemKey) => {
+      clearTransitionTimers()
+      setContentOpacity(1)
+      setActiveTab(tab)
+    },
+    [clearTransitionTimers],
+  )
+
   const pageNodes = useMemo(
     () => ({
       upload: <UploadPage onStartQc={handleStartQc} />,
@@ -59,14 +102,14 @@ function AppShell() {
       export: <ExportPage />,
       exportCustomize: <ExportCustomizationPage />,
       logs: <LogsPage />,
-      sandbox: <SandboxPage />,
+      sandbox: <SandboxPage onQcComplete={handleSandboxQcComplete} />,
       costs: <AiCostsPage />,
       credentials: <CredentialsPage />,
       settings: <SettingsPage />,
       brandAlias: <BrandAliasPage />,
       bitrix24: <Bitrix24IntegrationPage />,
     }),
-    [handleStartQc],
+    [handleStartQc, handleSandboxQcComplete],
   )
 
   return (
@@ -74,13 +117,24 @@ function AppShell() {
       <AppSidebar
         isOpen={sidebarOpen}
         currentTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onToggle={() => setSidebarOpen((open) => !open)}
         menuLabel="MAIN MENU"
       />
       <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
         <AppHeader />
-        <Box component="main" sx={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+        <Box
+          component="main"
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            overflow: 'hidden',
+            position: 'relative',
+            opacity: contentOpacity,
+            transform: contentOpacity < 1 ? 'translateY(8px)' : 'translateY(0)',
+            transition: `opacity ${contentTransitionMs}ms ${SANDBOX_TO_LIVE_EASE}, transform ${contentTransitionMs}ms ${SANDBOX_TO_LIVE_EASE}`,
+          }}
+        >
           {NAV_KEYS.map((key) => (
             <Box
               key={key}

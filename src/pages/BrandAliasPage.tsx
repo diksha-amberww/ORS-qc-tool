@@ -2,20 +2,20 @@ import { useCallback, useState } from 'react'
 import {
   Box,
   Button,
-  IconButton,
   Paper,
   TextField,
   Typography,
 } from '@mui/material'
-import AddOutlinedIcon from '@mui/icons-material/AddOutlined'
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
-import { useToast } from '../components/toast'
 import { useBrandAliases } from '../context/BrandAliasContext'
-import { useQcToolVendorDisplayName } from '../context/QcToolConfigContext'
 import { useAppTheme } from '../theme'
-import { createEmptyBrandAliasRow, normalizeBrandAliases } from '../utils/brandAliasStorage'
-import type { BrandAlias } from '../types/brandAlias'
+import { isCaseInsensitiveBrandMatch } from '../utils/brandCompanyMatch'
+import {
+  createEmptyBrandAliasRow,
+  isDuplicateBrandPair,
+  normalizeBrandAliases,
+} from '../utils/brandAliasStorage'
 
 const sectionPaperSx = {
   p: { xs: 1.75, sm: 2 },
@@ -26,16 +26,12 @@ const sectionPaperSx = {
   boxSizing: 'border-box',
 } as const
 
-const columnLabelSx = {
-  fontSize: '10px',
-  fontWeight: 700,
-  letterSpacing: '0.06em',
-  color: 'text.secondary',
-} as const
-
 const fieldSx = {
   '& .MuiInputBase-root': {
     borderRadius: 0.5,
+    fontSize: '12px',
+  },
+  '& .MuiInputLabel-root': {
     fontSize: '12px',
   },
 }
@@ -59,300 +55,236 @@ function thinScrollbarSx(isDark: boolean) {
   }
 }
 
-function draftHasContent(rows: BrandAlias[]): boolean {
-  return rows.some((row) => row.amazonBrand.trim() || row.vendorBrand.trim())
+type InlineMessage = {
+  tone: 'success' | 'warning'
+  text: string
 }
 
 export function BrandAliasPage() {
   const { aliases, saveAliases } = useBrandAliases()
-  const vendorDisplayName = useQcToolVendorDisplayName()
-  const { showToast } = useToast()
   const { mode } = useAppTheme()
   const isDark = mode === 'dark'
 
-  const [draftRows, setDraftRows] = useState<BrandAlias[]>(() => [createEmptyBrandAliasRow()])
-  const [savedListOpen, setSavedListOpen] = useState(() => aliases.length > 0)
+  const [vendorBrand, setVendorBrand] = useState('')
+  const [amazonBrand, setAmazonBrand] = useState('')
+  const [message, setMessage] = useState<InlineMessage | null>(null)
 
-  const updateRow = useCallback((id: string, patch: Partial<Pick<BrandAlias, 'amazonBrand' | 'vendorBrand'>>) => {
-    setDraftRows((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, ...patch } : row)),
-    )
-  }, [])
+  const handleSavePair = useCallback(() => {
+    const vendor = vendorBrand.trim()
+    const amazon = amazonBrand.trim()
 
-  const addRow = useCallback(() => {
-    setDraftRows((prev) => [...prev, createEmptyBrandAliasRow()])
-  }, [])
+    if (!vendor || !amazon) {
+      setMessage({
+        tone: 'warning',
+        text: 'Enter both the vendor brand and the Amazon brand',
+      })
+      return
+    }
 
-  const removeDraftRow = useCallback((id: string) => {
-    setDraftRows((prev) => {
-      const next = prev.filter((row) => row.id !== id)
-      return next.length > 0 ? next : [createEmptyBrandAliasRow()]
-    })
-  }, [])
+    if (isDuplicateBrandPair(vendor, amazon, aliases)) {
+      setMessage({
+        tone: 'warning',
+        text: 'That pair is already saved',
+      })
+      return
+    }
 
-  const removeSavedRow = useCallback(
-    (id: string) => {
-      const next = aliases.filter((row) => row.id !== id)
+    // Normalized equals (PORTER CABLE / PORTER-CABLE) already MATCH — save display pair once.
+    if (isCaseInsensitiveBrandMatch(vendor, amazon)) {
+      const next = normalizeBrandAliases([
+        { ...createEmptyBrandAliasRow(), vendorBrand: vendor, amazonBrand: amazon },
+        ...aliases,
+      ])
       saveAliases(next)
-      if (next.length === 0) setSavedListOpen(false)
-      showToast('Brand pair removed', 'success')
+      setVendorBrand('')
+      setAmazonBrand('')
+      setMessage({
+        tone: 'success',
+        text: 'Matched and saved (same brand after normalizing letters/numbers)',
+      })
+      return
+    }
+
+    const next = normalizeBrandAliases([
+      { ...createEmptyBrandAliasRow(), vendorBrand: vendor, amazonBrand: amazon },
+      ...aliases,
+    ])
+    saveAliases(next)
+    setVendorBrand('')
+    setAmazonBrand('')
+    setMessage({ tone: 'success', text: 'Pair saved' })
+  }, [aliases, amazonBrand, saveAliases, vendorBrand])
+
+  const handleDelete = useCallback(
+    (id: string) => {
+      saveAliases(aliases.filter((row) => row.id !== id))
+      setMessage(null)
     },
-    [aliases, saveAliases, showToast],
+    [aliases, saveAliases],
   )
-
-  const handleSaveList = useCallback(() => {
-    const hasDraft = draftHasContent(draftRows)
-
-    if (!hasDraft) {
-      if (aliases.length === 0) {
-        showToast('Add an Amazon Brand and Vendor Brand pair first', 'warning')
-        return
-      }
-      setSavedListOpen((open) => !open)
-      return
-    }
-
-    const incomplete = draftRows.some((row) => {
-      const amazon = row.amazonBrand.trim()
-      const vendor = row.vendorBrand.trim()
-      return (amazon && !vendor) || (!amazon && vendor)
-    })
-    if (incomplete) {
-      showToast('Each row needs both Amazon Brand and Vendor Brand, or leave both empty', 'warning')
-      return
-    }
-
-    const added = normalizeBrandAliases(draftRows)
-    if (added.length === 0) {
-      showToast('Add an Amazon Brand and Vendor Brand pair first', 'warning')
-      return
-    }
-
-    const merged = normalizeBrandAliases([...aliases, ...added])
-    saveAliases(merged)
-    setDraftRows([createEmptyBrandAliasRow()])
-    setSavedListOpen(true)
-    showToast(`Brand alias list saved · ${merged.length} pair(s)`, 'success')
-  }, [aliases, draftRows, saveAliases, showToast])
 
   return (
     <PageFrame
       title="Brand Filter"
-      subtitle="Amazon brand ↔ vendor brand pairs that count as a match when exact brand strings differ."
+      subtitle="QC matches brands after removing spaces, hyphens, and symbols (PORTER CABLE = PORTER-CABLE). Save other trade-name pairs that still need a manual link."
     >
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: savedListOpen ? 2 : 0,
-          transition: 'gap 280ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-      >
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Paper sx={sectionPaperSx}>
-          <Typography sx={{ fontSize: '12px', color: 'text.secondary', lineHeight: 1.55, maxWidth: '72ch' }}>
-            When Amazon and {vendorDisplayName} use different brand strings for the same company, add a row
-            here. QC treats that pair as Brand Result YES. Pairs are stored locally as JSON.
+          <Typography sx={{ fontSize: '14px', fontWeight: 700, letterSpacing: '-0.01em' }}>
+            Brand filter
+          </Typography>
+          <Typography sx={{ fontSize: '12px', color: 'text.secondary', lineHeight: 1.55, mt: 0.75, maxWidth: '72ch' }}>
+            Names that match after normalizing letters and numbers (DEWALT ↔ DeWalt, PORTER CABLE ↔
+            PORTER-CABLE) are matched and saved automatically. Use this list for other trade names that
+            still need a manual link.
           </Typography>
 
           <Box
             sx={{
               mt: 2,
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 40px' },
-              gap: { xs: 1, sm: 1.25 },
+              display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
+              gap: 1,
             }}
           >
-            <Typography sx={{ ...columnLabelSx, display: { xs: 'none', sm: 'block' } }}>
-              AMAZON BRAND
-            </Typography>
-            <Typography sx={{ ...columnLabelSx, display: { xs: 'none', sm: 'block' } }}>
-              VENDOR BRAND
-            </Typography>
-            <Box sx={{ display: { xs: 'none', sm: 'block' } }} />
-
-            {draftRows.map((row) => (
-              <Box key={row.id} sx={{ display: 'contents' }}>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ ...columnLabelSx, display: { xs: 'block', sm: 'none' }, mb: 0.5 }}>
-                    AMAZON BRAND
-                  </Typography>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    placeholder="As on Amazon"
-                    value={row.amazonBrand}
-                    onChange={(e) => updateRow(row.id, { amazonBrand: e.target.value })}
-                    sx={fieldSx}
-                  />
-                </Box>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography sx={{ ...columnLabelSx, display: { xs: 'block', sm: 'none' }, mb: 0.5 }}>
-                    VENDOR BRAND
-                  </Typography>
-                  <TextField
-                    size="small"
-                    fullWidth
-                    placeholder="As on vendor site"
-                    value={row.vendorBrand}
-                    onChange={(e) => updateRow(row.id, { vendorBrand: e.target.value })}
-                    sx={fieldSx}
-                  />
-                </Box>
-                <Box sx={{ display: 'flex', justifyContent: { xs: 'flex-end', sm: 'center' } }}>
-                  <IconButton
-                    size="small"
-                    aria-label="Remove draft row"
-                    onClick={() => removeDraftRow(row.id)}
-                    sx={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 0.5,
-                      color: 'text.secondary',
-                      '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
-                    }}
-                  >
-                    <DeleteOutlineOutlinedIcon sx={{ fontSize: 18 }} />
-                  </IconButton>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 2.25 }}>
-            <Button
-              variant="outlined"
-              color="inherit"
-              startIcon={<AddOutlinedIcon sx={{ fontSize: 16 }} />}
-              onClick={addRow}
+            <TextField
+              size="small"
+              label="Vendor brand"
+              placeholder="As on vendor site"
+              value={vendorBrand}
+              onChange={(e) => {
+                setVendorBrand(e.target.value)
+                setMessage(null)
+              }}
+              sx={{ ...fieldSx, flex: '1 1 160px', minWidth: 0 }}
+            />
+            <Typography
+              aria-hidden
               sx={{
-                height: 32,
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: 0.5,
-                textTransform: 'none',
+                fontSize: '16px',
+                fontWeight: 700,
+                color: 'text.secondary',
+                flexShrink: 0,
+                px: 0.25,
+                lineHeight: 1,
               }}
             >
-              Add row
-            </Button>
+              =
+            </Typography>
+            <TextField
+              size="small"
+              label="Amazon brand"
+              placeholder="As on Amazon"
+              value={amazonBrand}
+              onChange={(e) => {
+                setAmazonBrand(e.target.value)
+                setMessage(null)
+              }}
+              sx={{ ...fieldSx, flex: '1 1 160px', minWidth: 0 }}
+            />
             <Button
               variant="contained"
-              onClick={handleSaveList}
-              aria-expanded={savedListOpen}
+              onClick={handleSavePair}
               sx={{
-                height: 32,
+                height: 36,
                 fontSize: '12px',
                 fontWeight: 700,
                 letterSpacing: '0.02em',
                 borderRadius: 0.5,
                 boxShadow: 'none',
                 textTransform: 'none',
+                flexShrink: 0,
+                px: 1.75,
               }}
             >
-              Save list
+              Save pair
             </Button>
           </Box>
-        </Paper>
 
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateRows: savedListOpen ? '1fr' : '0fr',
-            transition: 'grid-template-rows 320ms cubic-bezier(0.22, 1, 0.36, 1)',
-          }}
-        >
-          <Box sx={{ overflow: 'hidden', minHeight: 0 }}>
-            <Paper
+          {message ? (
+            <Typography
               sx={{
-                ...sectionPaperSx,
-                display: 'flex',
-                flexDirection: 'column',
-                maxHeight: 320,
-                opacity: savedListOpen ? 1 : 0,
-                transform: savedListOpen ? 'translateY(0)' : 'translateY(-8px)',
-                transition:
-                  'opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                mt: 1.25,
+                fontSize: '12px',
+                fontWeight: 600,
+                color: message.tone === 'success' ? 'success.main' : 'warning.main',
               }}
             >
-              <Typography sx={{ fontSize: '14px', fontWeight: 700, letterSpacing: '-0.01em', mb: 1.5 }}>
-                Saved list
+              {message.text}
+            </Typography>
+          ) : null}
+        </Paper>
+
+        <Paper sx={{ ...sectionPaperSx, display: 'flex', flexDirection: 'column', maxHeight: 420 }}>
+          <Typography sx={{ fontSize: '14px', fontWeight: 700, letterSpacing: '-0.01em', mb: 1.25 }}>
+            Saved pairs ({aliases.length})
+          </Typography>
+
+          <Box
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflow: 'auto',
+              ...thinScrollbarSx(isDark),
+            }}
+          >
+            {aliases.length === 0 ? (
+              <Typography sx={{ fontSize: '12px', color: 'text.secondary', py: 1.5 }}>
+                No pairs saved yet. Saved pairs show up here.
               </Typography>
-
-              <Box
-                sx={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr 40px',
-                  gap: 1.25,
-                  mb: 1,
-                  flexShrink: 0,
-                }}
-              >
-                <Typography sx={columnLabelSx}>AMAZON BRAND</Typography>
-                <Typography sx={columnLabelSx}>VENDOR BRAND</Typography>
-                <Box />
-              </Box>
-
-              <Box
-                sx={{
-                  flex: 1,
-                  minHeight: 0,
-                  overflow: 'auto',
-                  ...thinScrollbarSx(isDark),
-                }}
-              >
-                {aliases.length === 0 ? (
-                  <Typography sx={{ fontSize: '12px', color: 'text.secondary', py: 2 }}>
-                    No saved pairs yet. Add brands above and click Save list.
-                  </Typography>
-                ) : (
-                  <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-                    {aliases.map((row) => (
-                      <Box
-                        key={row.id}
-                        sx={{
-                          display: 'grid',
-                          gridTemplateColumns: '1fr 1fr 40px',
-                          gap: 1.25,
-                          alignItems: 'center',
-                          py: 0.85,
-                          borderTop: '1px solid',
-                          borderColor: 'divider',
-                        }}
-                      >
-                        <Typography
-                          sx={{ fontSize: '13px', fontWeight: 500, minWidth: 0, wordBreak: 'break-word' }}
-                        >
-                          {row.amazonBrand}
-                        </Typography>
-                        <Typography
-                          sx={{ fontSize: '13px', fontWeight: 500, minWidth: 0, wordBreak: 'break-word' }}
-                        >
-                          {row.vendorBrand}
-                        </Typography>
-                        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-                          <IconButton
-                            size="small"
-                            aria-label={`Remove ${row.amazonBrand}`}
-                            onClick={() => removeSavedRow(row.id)}
-                            sx={{
-                              width: 32,
-                              height: 32,
-                              borderRadius: 0.5,
-                              color: 'text.secondary',
-                              '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
-                            }}
-                          >
-                            <DeleteOutlineOutlinedIcon sx={{ fontSize: 18 }} />
-                          </IconButton>
-                        </Box>
+            ) : (
+              <Box sx={{ display: 'flex', flexDirection: 'column' }}>
+                {aliases.map((row) => (
+                  <Box
+                    key={row.id}
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto',
+                      gap: 1,
+                      alignItems: 'center',
+                      py: 1,
+                      borderTop: '1px solid',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Typography
+                      sx={{
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        minWidth: 0,
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {row.vendorBrand}
+                      <Box component="span" sx={{ color: 'text.secondary', px: 0.75, fontWeight: 600 }}>
+                        =
                       </Box>
-                    ))}
+                      {row.amazonBrand}
+                    </Typography>
+                    <Button
+                      size="small"
+                      color="inherit"
+                      startIcon={<DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />}
+                      onClick={() => handleDelete(row.id)}
+                      sx={{
+                        height: 28,
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        borderRadius: 0.5,
+                        textTransform: 'none',
+                        color: 'text.secondary',
+                        '&:hover': { color: 'error.main', bgcolor: 'action.hover' },
+                      }}
+                    >
+                      Delete
+                    </Button>
                   </Box>
-                )}
+                ))}
               </Box>
-            </Paper>
+            )}
           </Box>
-        </Box>
+        </Paper>
       </Box>
     </PageFrame>
   )

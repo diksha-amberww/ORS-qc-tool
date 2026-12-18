@@ -264,14 +264,31 @@ export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProp
                         )}
                       </TableCell>
                       <TableCell sx={{ borderColor: 'divider', verticalAlign: 'top' }}>
-                        <Chip
-                          size="small"
-                          label={
-                            field.outcome === 'MATCH' ? 'MATCH' : field.outcome === 'REVIEW' ? 'NEEDS REVIEW' : 'NO MATCH'
-                          }
-                          color={field.outcome === 'MATCH' ? 'success' : field.outcome === 'REVIEW' ? 'warning' : 'error'}
-                          sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
-                        />
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.35, alignItems: 'flex-start' }}>
+                          <Chip
+                            size="small"
+                            label={
+                              field.outcome === 'MATCH'
+                                ? 'MATCH'
+                                : field.outcome === 'REVIEW'
+                                  ? 'NEEDS REVIEW'
+                                  : 'NO MATCH'
+                            }
+                            color={
+                              field.outcome === 'MATCH'
+                                ? 'success'
+                                : field.outcome === 'REVIEW'
+                                  ? 'warning'
+                                  : 'error'
+                            }
+                            sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
+                          />
+                          {field.reason ? (
+                            <Typography sx={{ fontSize: '10px', color: 'text.secondary', lineHeight: 1.35 }}>
+                              {field.reason}
+                            </Typography>
+                          ) : null}
+                        </Box>
                       </TableCell>
                     </TableRow>
                   )

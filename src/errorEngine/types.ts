@@ -5,6 +5,7 @@ export type ScrapeErrorKind =
   | 'authentication'
   | 'parse'
   | 'blocked'
+  | 'not_found'
   | 'unknown'
 
 export type ErrorEnginePhase =

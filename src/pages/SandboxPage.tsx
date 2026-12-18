@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { flushSync } from 'react-dom'
 import {
   Alert,
   Box,
@@ -45,7 +46,7 @@ import {
 import { VENDOR_INTEGRATION_ID } from '../config/vendorIntegration'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { listingQcPayloadToSandboxQcResult } from '../services/qc/listingQcMapper'
-import { clearQcUpload } from '../services/qcApi'
+import { sandboxQcResultToQcResult } from '../services/qc/sandboxToQcResult'
 import { formatUsd } from '../utils/aiPricing'
 import { getLogCategoryTone } from '../utils/logCategoryStyles'
 import {
@@ -221,9 +222,14 @@ const TerminalLineRow = memo(function TerminalLineRow({
   )
 })
 
-export function SandboxPage() {
+export type SandboxPageProps = {
+  /** Called after a Sandbox QC result is published to Live Output. */
+  onQcComplete?: () => void
+}
+
+export function SandboxPage({ onQcComplete }: SandboxPageProps) {
   const { showToast } = useToast()
-  const { reset: resetBatchWorkspace } = useBatchDemo()
+  const { recordSandboxResult } = useBatchDemo()
   const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
   const cleanButtonSx = useMemo(
     () =>
@@ -239,7 +245,7 @@ export function SandboxPage() {
   const { recordUsage } = useAiUsage()
   const { appendLog } = useLogs()
   const { settings } = useSettings()
-  const { aliasPairs } = useBrandAliases()
+  const { brandCompanyTable, aliasPairs, autoAcceptExactBrandMatchFromQc } = useBrandAliases()
   const { mode } = useAppTheme()
   const isDark = mode === 'dark'
 
@@ -265,6 +271,8 @@ export function SandboxPage() {
   const terminalRef = useRef<HTMLDivElement | null>(null)
   const timersRef = useRef<number[]>([])
   const runGenRef = useRef(0)
+  /** Sync guard — blocks double-clicks before React re-renders `running`. */
+  const runningRef = useRef(false)
 
   const draftDirty = useMemo(
     () => draftIds.join('\0') !== savedIds.join('\0'),
@@ -333,21 +341,34 @@ export function SandboxPage() {
     applySavedFields(uploadIds, 'Copied columns from Upload')
   }
 
+  const finishRunningUi = useCallback(() => {
+    runningRef.current = false
+    setRunning(false)
+  }, [])
+
   const handleRun = async () => {
-    if (running) return
+    if (runningRef.current) return
     if (savedFields.length === 0) {
       setErrors(['Save column configuration before running Sandbox QC'])
       return
     }
+
+    // Paint Running… + spinner + disabled in this click, before any await/QC work.
+    runningRef.current = true
+    flushSync(() => {
+      setRunning(true)
+      setErrors([])
+      setQcResult(null)
+      setShowResults(false)
+      setTerminalLines([])
+    })
 
     syncPasteText()
     const raw = pasteInputRef.current?.value ?? pasteTextRef.current
     const { row, errors: parseErrors } = parseSandboxValuesOnly(raw, savedFields)
     if (!row || parseErrors.length > 0) {
       setErrors(parseErrors)
-      setQcResult(null)
-      setShowResults(false)
-      setTerminalLines([])
+      finishRunningUi()
       return
     }
 
@@ -355,40 +376,46 @@ export function SandboxPage() {
     const gen = ++runGenRef.current
 
     let result: SandboxQcResult
-    const qcBridge = window.electronAPI?.qc
-    if (qcBridge?.processRow) {
-      const backend = await qcBridge.processRow({
-        row,
-        rowIndex: 0,
-        headless: settings.headlessScraping,
-        vendorId: VENDOR_INTEGRATION_ID,
-        settings: {
-          titleSimilarityPercent: settings.titleSimilarityPercent,
-          imageSimilarityPercent: settings.imageSimilarityPercent,
-        },
-        brandAliases: [...aliasPairs],
-      })
-      if (!backend.ok) {
-        setErrors([backend.error])
-        setQcResult(null)
-        setShowResults(false)
-        setTerminalLines([])
-        return
+    try {
+      const qcBridge = window.electronAPI?.qc
+      if (qcBridge?.processRow) {
+        const backend = await qcBridge.processRow({
+          row,
+          rowIndex: 0,
+          headless: settings.headlessScraping,
+          vendorId: VENDOR_INTEGRATION_ID,
+          settings: {
+            titleSimilarityPercent: settings.titleSimilarityPercent,
+            imageSimilarityPercent: settings.imageSimilarityPercent,
+          },
+          brandCompanyTable: [...brandCompanyTable],
+          brandAliases: [...brandCompanyTable],
+        })
+        if (gen !== runGenRef.current) return
+        if (!backend.ok) {
+          setErrors([backend.error])
+          finishRunningUi()
+          return
+        }
+        result = listingQcPayloadToSandboxQcResult(backend.result)
+      } else {
+        result = buildSandboxQcResult(row, settings, {
+          brandCompanyTable,
+          brandAliases: brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+        })
       }
-      result = listingQcPayloadToSandboxQcResult(backend.result)
-    } else {
-      result = buildSandboxQcResult(row, settings, { brandAliases: aliasPairs })
+    } catch (error) {
+      if (gen !== runGenRef.current) return
+      setErrors([error instanceof Error ? error.message : 'Sandbox QC failed unexpectedly'])
+      finishRunningUi()
+      return
     }
+
+    if (gen !== runGenRef.current) return
 
     const script = buildSandboxTerminalScript(row, result, {
       headlessScraping: settings.headlessScraping,
     })
-
-    setErrors([])
-    setQcResult(null)
-    setShowResults(false)
-    setTerminalLines([])
-    setRunning(true)
 
     appendLog({
       category: 'SYSTEM',
@@ -417,7 +444,7 @@ export function SandboxPage() {
       if (gen !== runGenRef.current) return
       setQcResult(result)
       setShowResults(true)
-      setRunning(false)
+      finishRunningUi()
       if (result.inputTokens > 0 || result.outputTokens > 0) {
         recordUsage(result.inputTokens, result.outputTokens)
       }
@@ -431,6 +458,16 @@ export function SandboxPage() {
         appendLog({ category: 'QC', message: `Sandbox PASS — ${sku}` })
       }
       showToast(`Sandbox ${result.verdict.replace(/_/g, ' ')}`, result.verdict === 'PASS' ? 'success' : 'warning')
+
+      const brandField = result.comparisons.find((c) => c.key === 'brand')
+      if (brandField) {
+        autoAcceptExactBrandMatchFromQc(brandField.sourceValue, brandField.targetValue)
+      }
+
+      void recordSandboxResult(sandboxQcResultToQcResult(result)).then(() => {
+        if (gen !== runGenRef.current) return
+        onQcComplete?.()
+      })
     }, finishAt + 80)
     timersRef.current.push(doneTimer)
   }
@@ -438,6 +475,7 @@ export function SandboxPage() {
   const resetSandboxRunUi = useCallback(() => {
     clearTimers()
     runGenRef.current += 1
+    runningRef.current = false
     setRunning(false)
     setTerminalLines([])
     setQcResult(null)
@@ -445,20 +483,17 @@ export function SandboxPage() {
     setErrors([])
   }, [clearTimers])
 
-  const clearSandboxData = useCallback(async () => {
+  const clearSandboxData = useCallback(() => {
     resetSandboxRunUi()
     pasteTextRef.current = ''
     setPasteDefault('')
     setPasteResetKey((k) => k + 1)
-    await clearQcUpload()
-    await resetBatchWorkspace()
-  }, [resetSandboxRunUi, resetBatchWorkspace])
+  }, [resetSandboxRunUi])
 
   const handleClean = () => {
     pulseCleanButton()
-    void clearSandboxData().then(() => {
-      showToast('Sandbox data cleared — export batch reset', 'info')
-    })
+    clearSandboxData()
+    showToast('Sandbox input cleared', 'info')
   }
 
   const handleClear = () => {
@@ -476,7 +511,6 @@ export function SandboxPage() {
       subtitle="Single-SKU QC lab · values-only paste · live terminal output for the full QC flow."
       actions={
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-          {running && <CircularProgress size={16} thickness={5} />}
           <Button
             variant="outlined"
             onClick={handleClear}
@@ -488,10 +522,34 @@ export function SandboxPage() {
           <Button
             variant="contained"
             onClick={handleRun}
-            disabled={running || savedFields.length === 0}
-            sx={{ height: 32, fontSize: '12px', borderRadius: 0.5, boxShadow: 'none' }}
+            disabled={savedFields.length === 0 || running}
+            endIcon={
+              running ? (
+                <CircularProgress size={14} thickness={5} sx={{ color: 'inherit' }} />
+              ) : undefined
+            }
+            aria-busy={running}
+            sx={{
+              height: 32,
+              fontSize: '12px',
+              borderRadius: 0.5,
+              boxShadow: 'none',
+              minWidth: 96,
+              ...(running
+                ? {
+                    // Lighter blue while QC runs — no grey fill; still clearly “clicked”.
+                    '&.Mui-disabled': {
+                      bgcolor: 'primary.light',
+                      color: 'primary.contrastText',
+                      opacity: 1,
+                      cursor: 'not-allowed',
+                      pointerEvents: 'auto',
+                    },
+                  }
+                : null),
+            }}
           >
-            Run QC
+            {running ? 'Running…' : 'Run QC'}
           </Button>
         </Box>
       }
