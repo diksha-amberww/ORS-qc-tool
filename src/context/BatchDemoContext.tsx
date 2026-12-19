@@ -131,6 +131,10 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
   const statusRef = useRef<QcProcessStatus>('idle')
   const processingRowRef = useRef(false)
   const nextRowIndexRef = useRef(0)
+  const rowRecoveryRef = useRef<{ rowIndex: number; attempts: number }>({
+    rowIndex: -1,
+    attempts: 0,
+  })
 
   const liveRowListenersRef = useRef<Set<LiveRowListener>>(new Set())
   const pendingSummariesRef = useRef<LiveOutputRowSummary[]>([])
@@ -631,15 +635,22 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
           await pause()
           return
         }
-        const recovered = await handleScrapeFailure(error, {
-          pause,
-          resume,
-          batchLabel: label,
-        })
-        if (recovered) {
-          sessionReadyRef.current = true
-          return
+        const prevRecovery = rowRecoveryRef.current
+        const attemptsForRow = prevRecovery.rowIndex === rowIndex ? prevRecovery.attempts : 0
+        const MAX_ROW_RECOVERY_RETRIES = 2
+        if (attemptsForRow < MAX_ROW_RECOVERY_RETRIES) {
+          const recovered = await handleScrapeFailure(error, {
+            pause,
+            resume,
+            batchLabel: label,
+          })
+          if (recovered) {
+            rowRecoveryRef.current = { rowIndex, attempts: attemptsForRow + 1 }
+            sessionReadyRef.current = true
+            return
+          }
         }
+        rowRecoveryRef.current = { rowIndex: -1, attempts: 0 }
         const detail = error instanceof Error ? error.message : 'Scrape failed'
         const sku = String(row?.part_sku ?? row?.sku ?? `ROW-${rowIndex + 1}`)
         const failed = withUniqueLiveOutputId(

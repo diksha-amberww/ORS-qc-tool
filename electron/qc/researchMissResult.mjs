@@ -16,7 +16,7 @@ export function emptyVendorListingExtract(sku, error, kind) {
     packSize: '',
     upc: '',
     imageUrl: '',
-    pageUrl: `https://www.orsnasco.com/product/${encodeURIComponent(code)}`,
+    pageUrl: `https://www.orsnasco.com/product/${encodeURIComponent(code.replace(/\//g, '_'))}`,
     rawAttributes: {
       scrapeError: error,
       scrapeKind: kind ?? 'unknown',

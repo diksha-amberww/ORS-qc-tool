@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import {
   classifyOrsNascoProductHttpError,
+  orsNascoProductUrl,
   parseOrsNascoProductHtml,
   parseStandardPack,
   standardPackTextFromPrice,
@@ -133,8 +134,24 @@ test('parses Standard Pack formats without guessing', () => {
   assert.equal(parseStandardPack('').packNeedsReview, true)
 })
 
-test('treats HTTP 404 as a missing product, not a network/session failure', () => {
+test('replaces slashes with underscores in ORS NASCO product URLs', () => {
+  assert.equal(
+    orsNascoProductUrl('112-6010/XL'),
+    'https://www.orsnasco.com/product/112-6010_XL',
+  )
+  assert.equal(
+    orsNascoProductUrl('593-13904'),
+    'https://www.orsnasco.com/product/593-13904',
+  )
+})
+
+test('treats HTTP 400 and 404 as non-retryable, not a network/session failure', () => {
   const pageUrl = 'https://www.orsnasco.com/product/305-874751-1003'
+  const badReq = classifyOrsNascoProductHttpError(400, pageUrl)
+  assert.equal(badReq.ok, false)
+  assert.equal(badReq.kind, 'bad_request')
+  assert.match(badReq.error, /HTTP 400/)
+
   const missing = classifyOrsNascoProductHttpError(404, pageUrl)
   assert.equal(missing.ok, false)
   assert.equal(missing.kind, 'not_found')

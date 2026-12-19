@@ -34,20 +34,24 @@ function stripTags(value) {
 }
 
 export function orsNascoProductUrl(sku) {
-  return `${PRODUCT_URL_PREFIX}${encodeURIComponent(sku)}`
+  const slug = clean(sku).replace(/\//g, '_')
+  return `${PRODUCT_URL_PREFIX}${encodeURIComponent(slug)}`
 }
 
-/** Map product-page HTTP failures. 404 is a missing listing, not a dead session. */
+/** Map product-page HTTP failures. 400/404/4xx client errors are non-retryable, not a dead session. */
 export function classifyOrsNascoProductHttpError(status, pageUrl) {
   const error = `Product page ${pageUrl} returned HTTP ${status}.`
-  if (status === 404 || status === 410) {
-    return { ok: false, kind: 'not_found', error }
+  if (status === 400) {
+    return { ok: false, kind: 'bad_request', error }
   }
   if (status === 401 || status === 403) {
     return { ok: false, kind: 'authentication', error }
   }
   if (status === 429) {
     return { ok: false, kind: 'blocked', error }
+  }
+  if (status >= 400 && status < 500) {
+    return { ok: false, kind: 'not_found', error }
   }
   return { ok: false, kind: 'network', error }
 }

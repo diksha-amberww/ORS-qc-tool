@@ -150,7 +150,7 @@ function withUniqueId(result, seq) {
 }
 
 function isRetryableKind(kind) {
-  return kind !== 'not_found' && kind !== 'parse'
+  return kind !== 'not_found' && kind !== 'parse' && kind !== 'bad_request'
 }
 
 export function registerQcIpc() {
