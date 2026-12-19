@@ -199,11 +199,65 @@ const PasteDataInput = memo(function PasteDataInput({
 const FIXED_UPLOAD_IDS = [...UPLOAD_FIELD_IDS]
 const FIXED_UPLOAD_FIELDS = fieldsFromIds(FIXED_UPLOAD_IDS)
 
-const ValidationErrors = memo(function ValidationErrors({ errors }: { errors: string[] }) {
+const ValidationErrors = memo(function ValidationErrors({
+  errors,
+  canContinueAnyway,
+  disabled,
+  onContinueAnyway,
+}: {
+  errors: string[]
+  canContinueAnyway: boolean
+  disabled: boolean
+  onContinueAnyway: () => void
+}) {
   const visible = errors.slice(0, ERROR_DISPLAY_LIMIT)
   const hiddenCount = errors.length - visible.length
   return (
-    <Alert severity="error" sx={{ borderRadius: 0.5, '& .MuiAlert-message': { fontSize: '12px' } }}>
+    <Alert
+      severity="error"
+      sx={{
+        borderRadius: 0.5,
+        '& .MuiAlert-message': { fontSize: '12px', width: '100%' },
+      }}
+    >
+      {canContinueAnyway && (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+            flexWrap: 'wrap',
+            mb: 1,
+            pb: 1,
+            borderBottom: '1px solid',
+            borderColor: 'divider',
+          }}
+        >
+          <Typography sx={{ fontSize: '12px', fontWeight: 600 }}>
+            Validation found {errors.length.toLocaleString()} issue{errors.length === 1 ? '' : 's'}. You can fix them or continue anyway.
+          </Typography>
+          <Button
+            variant="contained"
+            color="warning"
+            size="small"
+            disabled={disabled}
+            onClick={onContinueAnyway}
+            sx={{
+              height: 28,
+              px: 1.5,
+              fontSize: '12px',
+              fontWeight: 600,
+              textTransform: 'none',
+              boxShadow: 'none',
+              borderRadius: 0.5,
+              flexShrink: 0,
+            }}
+          >
+            Continue Anyway
+          </Button>
+        </Box>
+      )}
       {visible.map((e, i) => (
         <Box key={`${i}-${e.slice(0, 48)}`}>{e}</Box>
       ))}
@@ -321,6 +375,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   const [fileName, setFileName] = useState<string | null>(null)
   const [fileSize, setFileSize] = useState<number | null>(null)
   const [errors, setErrors] = useState<string[]>([])
+  const [canContinueAnyway, setCanContinueAnyway] = useState(false)
   /** Preview slice only — full rows live in the QC batch session (main / in-process store). */
   const [validatedPreview, setValidatedPreview] = useState<ValidatedPreviewState | null>(null)
   const [validationSessionId, setValidationSessionId] = useState<string | null>(null)
@@ -346,6 +401,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     setValidatedPreview((prev) => (prev !== null ? null : prev))
     setValidationSessionId((prev) => (prev !== null ? null : prev))
     setErrors((prev) => (prev.length > 0 ? [] : prev))
+    setCanContinueAnyway(false)
   }, [])
 
   const clearValidationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -381,6 +437,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     setValidatedPreview(null)
     setValidationSessionId(null)
     setErrors([])
+    setCanContinueAnyway(false)
     setPreviewEpoch((e) => e + 1)
     setFileName(null)
     setFileSize(null)
@@ -407,7 +464,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     })
   }
 
-  const handleValidate = async () => {
+  const runValidate = async (ignoreRowErrors = false) => {
     if (pasteInputRef.current) {
       pasteTextRef.current = pasteInputRef.current.value
     }
@@ -415,6 +472,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
 
     if (mode === 'file' && !fileName) {
       setErrors(['Choose a .csv or .txt file first'])
+      setCanContinueAnyway(false)
       setValidatedPreview(null)
       setValidationSessionId(null)
       return
@@ -428,6 +486,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
           fileTextRef.current = raw
         } catch {
           setErrors(['Could not read the selected file. Try another CSV or paste the data.'])
+          setCanContinueAnyway(false)
           return
         }
       }
@@ -436,6 +495,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     const gen = ++validateGenRef.current
     setIsValidating(true)
     setErrors([])
+    setCanContinueAnyway(false)
     setValidatedPreview(null)
     setValidationSessionId(null)
 
@@ -444,6 +504,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         mode,
         raw,
         fieldIds: FIXED_UPLOAD_IDS,
+        ignoreRowErrors,
         file:
           mode === 'file' && fileName && fileSize != null
             ? { name: fileName, size: fileSize }
@@ -454,9 +515,10 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
 
       if (!response.ok) {
         setErrors(response.errors)
+        setCanContinueAnyway(Boolean(response.canContinueAnyway))
         setValidatedPreview(null)
         setValidationSessionId(null)
-        showToast('Validation failed — fix the issues below', 'error')
+        showToast('Validation failed — fix the issues below or click Continue Anyway', 'error')
         return
       }
 
@@ -469,10 +531,16 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         setValidationSessionId(response.sessionId)
         setPreviewEpoch((n) => n + 1)
       })
-      showToast(`${response.rowCount.toLocaleString()} rows validated successfully`, 'success')
+      showToast(
+        ignoreRowErrors
+          ? `${response.rowCount.toLocaleString()} rows loaded (validation issues bypassed) — Start QC is available`
+          : `${response.rowCount.toLocaleString()} rows validated successfully`,
+        ignoreRowErrors ? 'info' : 'success',
+      )
     } catch {
       if (gen !== validateGenRef.current) return
       setErrors(['Validation could not reach the QC engine. Try again.'])
+      setCanContinueAnyway(false)
       setValidatedPreview(null)
       setValidationSessionId(null)
       showToast('Validation failed unexpectedly', 'error')
@@ -482,6 +550,9 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
       }
     }
   }
+
+  const handleValidate = () => void runValidate(false)
+  const handleContinueAnyway = () => void runValidate(true)
 
   const handleStartQc = async () => {
     if (!validatedPreview || validatedPreview.rowCount === 0 || !validationSessionId) return
@@ -703,7 +774,14 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         </Typography>
       </Paper>
 
-      {errors.length > 0 && <ValidationErrors errors={errors} />}
+      {errors.length > 0 && (
+        <ValidationErrors
+          errors={errors}
+          canContinueAnyway={canContinueAnyway}
+          disabled={busy}
+          onContinueAnyway={handleContinueAnyway}
+        />
+      )}
 
       {validatedPreview && (
         <ValidatedPreview

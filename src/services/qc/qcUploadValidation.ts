@@ -8,7 +8,7 @@ const ALLOWED_FILE_EXTENSIONS = new Set(['.csv', '.txt', '.tsv'])
 
 export type UploadValidationResult =
   | { ok: true; rows: InputRow[]; fields: InputFieldDef[] }
-  | { ok: false; errors: string[] }
+  | { ok: false; errors: string[]; canContinueAnyway?: boolean }
 
 function stripBom(raw: string): string {
   return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw
@@ -93,6 +93,9 @@ export function runUploadValidation(request: QcValidateRequest): UploadValidatio
   }
 
   const { rows, errors: parseErrors } = parseDelimitedText(raw, fields)
+  if (request.ignoreRowErrors && rows.length >= QC_UPLOAD_MIN_ROWS) {
+    return { ok: true, rows, fields }
+  }
   errors.push(...parseErrors)
 
   if (rows.length < QC_UPLOAD_MIN_ROWS && parseErrors.length === 0) {
@@ -103,7 +106,7 @@ export function runUploadValidation(request: QcValidateRequest): UploadValidatio
   errors.push(...rowErrors)
 
   if (errors.length > 0) {
-    return { ok: false, errors }
+    return { ok: false, errors, canContinueAnyway: rows.length >= QC_UPLOAD_MIN_ROWS }
   }
 
   return { ok: true, rows, fields }

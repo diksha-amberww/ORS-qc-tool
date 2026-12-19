@@ -6,6 +6,7 @@ export type QcValidateRequest = {
   mode: QcUploadMode
   raw: string
   fieldIds: string[]
+  ignoreRowErrors?: boolean
   file?: {
     name: string
     size: number
@@ -25,6 +26,7 @@ export type QcValidateSuccess = {
 export type QcValidateFailure = {
   ok: false
   errors: string[]
+  canContinueAnyway?: boolean
 }
 
 export type QcValidateResponse = QcValidateSuccess | QcValidateFailure

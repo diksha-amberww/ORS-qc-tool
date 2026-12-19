@@ -44,7 +44,11 @@ function newSessionId(): string {
 export function validateUploadInProcess(request: QcValidateRequest): QcValidateResponse {
   const result = runUploadValidation(request)
   if (!result.ok) {
-    return { ok: false, errors: result.errors }
+    return {
+      ok: false,
+      errors: result.errors,
+      canContinueAnyway: Boolean(result.canContinueAnyway),
+    }
   }
   const sessionId = newSessionId()
   createBatchSession(

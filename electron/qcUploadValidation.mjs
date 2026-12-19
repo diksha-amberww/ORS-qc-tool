@@ -238,13 +238,16 @@ export function runUploadValidation(request) {
   }
 
   const { rows, errors: parseErrors } = parseDelimitedText(raw, fields)
+  if (request.ignoreRowErrors && rows.length >= 1) {
+    return { ok: true, rows, fields }
+  }
   errors.push(...parseErrors)
   if (rows.length < 1 && parseErrors.length === 0) {
     errors.push('At least one data row is required')
   }
   errors.push(...validateRows(rows, fields))
   if (errors.length > 0) {
-    return { ok: false, errors }
+    return { ok: false, errors, canContinueAnyway: rows.length >= 1 }
   }
   return { ok: true, rows, fields }
 }
