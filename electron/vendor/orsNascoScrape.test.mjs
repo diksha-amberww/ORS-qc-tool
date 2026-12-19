@@ -30,8 +30,8 @@ test('parses the saved 593-13904 product page', () => {
   assert.equal(result.extract.rawAttributes.manufacturerPartNumber, '13904')
   assert.equal(result.extract.upc, '00039404111258')
   assert.equal(result.extract.rawAttributes.rawUpc, '00039404111258')
-  assert.equal(result.extract.packSize, '')
-  assert.equal(result.extract.rawAttributes.packNeedsReview, true)
+  assert.equal(result.extract.packSize, '1')
+  assert.equal(result.extract.rawAttributes.packNeedsReview, false)
   assert.equal(result.extract.rawAttributes.standardPack, '')
   assert.equal(result.extract.rawAttributes.priceUsd, 19.689)
   assert.equal(

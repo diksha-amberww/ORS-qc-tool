@@ -153,7 +153,22 @@ test('maps QC, vendor, amazon, and input-sheet values without placeholders', () 
   assert.equal(value(result, 'VENDOR MODEL'), 'E3-11')
   assert.notEqual(value(result, 'VENDOR MODEL'), '268-E3-11')
   assert.equal(value(result, 'Vendor SKU'), '268-E3-11')
-  assert.equal(value(result, 'VERDICT'), 'NO')
+  assert.equal(value(result, 'VERDICT'), 'FAIL')
+  assert.equal(value(sampleResult({ verdict: 'PASS' }), 'VERDICT'), 'PASS')
+  assert.equal(value(result, 'Vendor Raw Pack'), '1 EA')
+  assert.ok(ORS_NASCO_EXPORT_HEADERS.indexOf('Vendor Raw Pack') >= 29)
+  assert.equal(
+    value(
+      sampleResult({
+        sourceRawExtract: {
+          sku: '268-E3-11',
+          rawAttributes: { pack_unit: 'EA', per_unit: 'CT' },
+        },
+      }),
+      'Vendor Raw Pack',
+    ),
+    'EA/CT',
+  )
   assert.equal(value(result, 'Authorized'), '')
   assert.equal(value(result, 'Vendor Min Order'), '')
   assert.equal(value(result, 'UPC Vendor'), '999000111222')
@@ -209,6 +224,7 @@ test('uses a blank cell when data is missing and does not invent values', () => 
   assert.equal(value(result, 'VENDOR MODEL'), '')
   assert.equal(value(result, 'Image Comparison Percentage'), '')
   assert.equal(value(result, 'Price Amazon'), '')
+  assert.equal(value(result, 'Vendor Raw Pack'), '')
   assert.equal(value(result, 'Authorized'), '')
 })
 

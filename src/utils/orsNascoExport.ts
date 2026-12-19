@@ -67,6 +67,7 @@ export const ORS_NASCO_EXPORT_HEADERS = [
   'Vendor Standard Pack',
   'Vendor Pack Unit',
   'Vendor Per Unit',
+  'Vendor Raw Pack',
   'Amazon Pack Size Units',
   'Amazon Pack Of',
   'Amazon Case Of',
@@ -131,8 +132,8 @@ function scoreOnly(score: number | undefined): string {
 }
 
 function verdictLabel(verdict: QcVerdict): string {
-  if (verdict === 'PASS') return 'YES'
-  if (verdict === 'FAIL') return 'NO'
+  if (verdict === 'PASS') return 'PASS'
+  if (verdict === 'FAIL') return 'FAIL'
   return 'NEEDS REVIEW'
 }
 
@@ -211,6 +212,20 @@ function parseVendorSpecMap(specifications: string): Record<string, string> {
 function vendorItemSize(specifications: string): string {
   const map = parseVendorSpecMap(specifications)
   return cell(map.size ?? map['item size'] ?? map['item size (in)'] ?? map.length)
+}
+
+function vendorRawPack(
+  standardPack: string,
+  packUnit: string,
+  perUnit: string,
+  uom: string,
+  specifications: string,
+): string {
+  if (standardPack) return standardPack
+  if (packUnit && perUnit) return `${packUnit}/${perUnit}`
+  const specQty = cell(parseVendorSpecMap(specifications).quantity)
+  if (specQty) return specQty
+  return uom || ''
 }
 
 function vendorProductType(breadcrumbs: string): string {
@@ -296,6 +311,13 @@ export function buildOrsNascoExportValues(result: QcResult): string[] {
   const vendorPackUnit = attrString(vendorAttrs, 'pack_unit')
   const vendorStandardPack = attrString(vendorAttrs, 'standardPack')
   const vendorPerUnit = attrString(vendorAttrs, 'per_unit')
+  const vendorRawPackValue = vendorRawPack(
+    vendorStandardPack,
+    vendorPackUnit,
+    vendorPerUnit,
+    vendorUom,
+    vendorSpecs,
+  )
   const amazonNumberOfItems = pickAmazonAttribute(amazonCatalogAttrs, ['number_of_items'])
   const amazonPackageQuantity = pickAmazonAttribute(amazonCatalogAttrs, ['item_package_quantity'])
   const amazonUnitCount = pickAmazonAttribute(amazonCatalogAttrs, ['unit_count'])
@@ -406,6 +428,7 @@ export function buildOrsNascoExportValues(result: QcResult): string[] {
     'Vendor Standard Pack': vendorStandardPack,
     'Vendor Pack Unit': vendorPackUnit,
     'Vendor Per Unit': vendorPerUnit,
+    'Vendor Raw Pack': vendorRawPackValue,
     'Amazon Pack Size Units': amazonPackSizeUnits,
     'Amazon Pack Of': amazonPackOf,
     'Amazon Case Of': amazonCaseOf,

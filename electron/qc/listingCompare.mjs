@@ -93,6 +93,16 @@ function upcCompareOutcome(source, target) {
   return normalizeUpcForCompare(source) === normalizeUpcForCompare(target) ? 'MATCH' : 'MISMATCH'
 }
 
+function packCompareOutcome(source, target) {
+  if (isBlank(source) || isBlank(target)) return 'MISMATCH'
+  const sNum = Number(String(source).replace(/,/g, '').trim())
+  const tNum = Number(String(target).replace(/,/g, '').trim())
+  if (Number.isFinite(sNum) && Number.isFinite(tNum) && sNum > 0 && tNum > 0) {
+    return sNum === tNum ? 'MATCH' : 'MISMATCH'
+  }
+  return normalizeLoose(source) === normalizeLoose(target) ? 'MATCH' : 'MISMATCH'
+}
+
 function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, brandCompanyTable, extras = {}) {
   switch (key) {
     case 'title': {
@@ -119,6 +129,8 @@ function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, bran
     }
     case 'brand':
       return compareBrandNames(sourceValue, targetValue, brandCompanyTable).outcome
+    case 'pack':
+      return packCompareOutcome(sourceValue, targetValue)
     case 'upc':
       return upcCompareOutcome(sourceValue, targetValue)
     default:

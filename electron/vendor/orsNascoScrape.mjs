@@ -3,6 +3,8 @@
  * and read the product JSON plus the Specs tab from the returned HTML.
  */
 
+import { resolveVendorPackSize } from './packSizeEngine/index.mjs'
+
 const PRODUCT_URL_PREFIX = 'https://www.orsnasco.com/product/'
 
 function clean(value) {
@@ -176,35 +178,51 @@ export function parseOrsNascoProductHtml(html, requestedSku, price) {
   const upc = /^\d+$/.test(visibleUpc) ? visibleUpc : rawUpc
   const renderedPack = standardPackFromHtml(html)
   const pack = parseStandardPack(renderedPack || standardPackTextFromPrice(price))
+  const specificationsText = Object.entries(specifications)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join('; ')
+  const titleText = clean(product.name)
+  const unitOfMeasure = clean(product.unitSell)
+  const resolvedPack = resolveVendorPackSize({
+    standardPack: pack.standardPack,
+    pack_unit: pack.pack_unit,
+    per_unit: pack.per_unit,
+    unitOfMeasure,
+    specifications: specificationsText,
+    title: titleText,
+    description,
+    price,
+  })
 
   return {
     ok: true,
     extract: {
       source: 'vendor_website',
       sku: code,
-      title: clean(product.name),
+      title: titleText,
       brand: clean(product.manufacturerCode),
       line: '',
       modelNumber: manufacturerPartNumber,
-      packSize: pack.packSize,
+      packSize: resolvedPack.packSize,
       upc,
       imageUrl,
       pageUrl: orsNascoProductUrl(code),
       rawAttributes: {
         manufacturerPartNumber,
         description,
-        unitOfMeasure: clean(product.unitSell),
+        unitOfMeasure,
         vendorCode: clean(product.vendorCode),
         priceUsd,
         breadcrumbs: breadcrumbs.join(' > '),
-        specifications: Object.entries(specifications)
-          .map(([name, value]) => `${name}: ${value}`)
-          .join('; '),
+        specifications: specificationsText,
         rawUpc,
         standardPack: pack.standardPack,
         pack_unit: pack.pack_unit,
         per_unit: pack.per_unit,
-        packNeedsReview: pack.packNeedsReview,
+        packNeedsReview: false,
+        packSizeConfidence: resolvedPack.confidence,
+        packSizeMethod: resolvedPack.method,
+        packUnitCategory: resolvedPack.unitCategory,
       },
     },
   }

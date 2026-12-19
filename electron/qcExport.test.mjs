@@ -35,9 +35,13 @@ const result = {
 
 test('CSV and xlsx export share ORS NASCO headers', () => {
   const csv = buildExportCsv([result])
-  assert.equal(csv.split('\n')[0], ORS_NASCO_EXPORT_HEADERS.join(','))
+  const lines = csv.split('\n')
+  assert.equal(lines[0], ORS_NASCO_EXPORT_HEADERS.join(','))
   assert.ok(csv.includes('B00002N5NE'))
   assert.ok(csv.includes('999000111222'))
+  const verdictIdx = ORS_NASCO_EXPORT_HEADERS.indexOf('VERDICT')
+  assert.equal(lines[1].split(',')[verdictIdx], 'FAIL')
+  assert.ok(ORS_NASCO_EXPORT_HEADERS.indexOf('Vendor Raw Pack') >= 29)
 })
 
 test('xlsx export is a zip-based Office Open XML workbook', async () => {
