@@ -1,14 +1,12 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Box, Button, CircularProgress, Typography } from '@mui/material'
 import { useAppTheme } from '../../theme'
 import { useToast } from '../toast'
 import { exportQcBatch } from '../../services/qcExportApi'
-import type { QcResult } from '../../types/qc'
-import {
-  countExportVerdicts,
-  filterQcResultsForExport,
-  type ExportVerdictFilter,
-} from '../../utils/qcExport'
+import { getBrowserFallbackResults } from '../../services/qcLiveOutputApi'
+import type { LiveOutputStats } from '../../types/qc'
+import { isElectronDesktop } from '../../utils/electronBridge'
+import type { ExportVerdictFilter } from '../../utils/qcExport'
 
 const EXPORT_FORMAT_STORAGE_KEY = 'grand_qc_export_format'
 
@@ -33,7 +31,8 @@ const PRIMARY_FILTERS: { key: ExportVerdictFilter; label: string }[] = [
 type ExportBatchPanelProps = {
   title: string
   statusText: string
-  rows: QcResult[]
+  counts: LiveOutputStats['counts']
+  totalCount: number
   batchTotal: number
   vendorDisplayName?: string
   exportEnabled: boolean
@@ -102,7 +101,8 @@ function exportActionBtnSx(isDark: boolean, border: string) {
 export function ExportBatchPanel({
   title,
   statusText,
-  rows,
+  counts,
+  totalCount,
   batchTotal,
   vendorDisplayName,
   exportEnabled,
@@ -114,9 +114,8 @@ export function ExportBatchPanel({
   const [exporting, setExporting] = useState(false)
   const isDark = mode === 'dark'
 
-  const counts = useMemo(() => countExportVerdicts(rows), [rows])
   const defaultFormat = readDefaultExportFormat()
-  const filteredRows = useMemo(() => filterQcResultsForExport(rows, filter), [rows, filter])
+  const filteredCount = counts[filter] ?? totalCount
 
   const runExport = useCallback(
     async (format: 'csv' | 'xlsx') => {
@@ -129,7 +128,7 @@ export function ExportBatchPanel({
         )
         return
       }
-      if (filteredRows.length === 0) {
+      if (filteredCount === 0) {
         showToast('No rows match the current verdict filter', 'warning')
         return
       }
@@ -140,7 +139,7 @@ export function ExportBatchPanel({
           scope: exportScope,
           format,
           filter,
-          results: rows,
+          results: isElectronDesktop() ? undefined : getBrowserFallbackResults(),
           batchTotal,
           vendorDisplayName,
         })
@@ -164,9 +163,8 @@ export function ExportBatchPanel({
       batchTotal,
       exportEnabled,
       exportScope,
-      filteredRows.length,
+      filteredCount,
       filter,
-      rows,
       showToast,
       vendorDisplayName,
     ],

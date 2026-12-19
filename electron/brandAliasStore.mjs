@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 const STORE_FILE = 'brand-aliases.json'
+let cachedDefaultPairs = null
 
 async function defaultStorePath() {
   const { app } = await import('electron')
@@ -32,14 +33,20 @@ export function normalizeBrandAliasPairs(raw) {
 }
 
 export async function loadBrandAliasPairs(filePath) {
+  if (!filePath && cachedDefaultPairs !== null) {
+    return cachedDefaultPairs
+  }
   const target = filePath ?? (await defaultStorePath())
   try {
     const raw = await fs.readFile(target, 'utf8')
     const parsed = JSON.parse(raw)
     const rows = Array.isArray(parsed) ? parsed : parsed?.pairs
-    return normalizeBrandAliasPairs(rows)
+    const normalized = normalizeBrandAliasPairs(rows)
+    if (!filePath) cachedDefaultPairs = normalized
+    return normalized
   } catch (err) {
     if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
+      if (!filePath) cachedDefaultPairs = []
       return []
     }
     return []
@@ -51,5 +58,6 @@ export async function saveBrandAliasPairs(pairs, filePath) {
   const normalized = normalizeBrandAliasPairs(pairs)
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(target, `${JSON.stringify({ pairs: normalized }, null, 2)}\n`, 'utf8')
+  if (!filePath) cachedDefaultPairs = normalized
   return normalized
 }

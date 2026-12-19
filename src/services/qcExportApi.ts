@@ -1,5 +1,6 @@
 import type { QcExportRequest, QcExportResponse } from '../types/qcExport'
 import { exportQcBatchInProcess } from './qc/qcExportService'
+import { getBrowserFallbackResults } from './qcLiveOutputApi'
 
 function qcBridge() {
   return typeof window !== 'undefined' ? window.electronAPI?.qc : undefined
@@ -10,5 +11,8 @@ export async function exportQcBatch(request: QcExportRequest): Promise<QcExportR
   if (bridge?.exportBatch) {
     return bridge.exportBatch(request)
   }
-  return exportQcBatchInProcess(request)
+  return exportQcBatchInProcess({
+    ...request,
+    results: request.results ?? getBrowserFallbackResults(),
+  })
 }

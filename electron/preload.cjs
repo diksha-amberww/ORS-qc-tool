@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pauseBatch: (payload) => ipcRenderer.invoke('qc:pauseBatch', payload),
     resumeBatch: (payload) => ipcRenderer.invoke('qc:resumeBatch', payload),
     stopBatch: (payload) => ipcRenderer.invoke('qc:stopBatch', payload),
+    completeBatch: (payload) => ipcRenderer.invoke('qc:completeBatch', payload),
+    getSessionMeta: (payload) => ipcRenderer.invoke('qc:getSessionMeta', payload),
     getSession: (payload) => ipcRenderer.invoke('qc:getSession', payload),
     clearUpload: () => ipcRenderer.invoke('qc:clearUpload'),
     exportBatch: (request) => ipcRenderer.invoke('qc:exportBatch', request),
@@ -55,9 +57,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
     encryptionAvailable: () => ipcRenderer.invoke('credentials:encryptionAvailable'),
   },
   qcLiveOutput: {
-    get: () => ipcRenderer.invoke('qcLiveOutput:get'),
-    save: (payload) => ipcRenderer.invoke('qcLiveOutput:save', payload),
+    getStats: () => ipcRenderer.invoke('qcLiveOutput:getStats'),
+    startBatchMeta: (payload) => ipcRenderer.invoke('qcLiveOutput:startBatchMeta', payload),
+    appendRow: (payload) => ipcRenderer.invoke('qcLiveOutput:appendRow', payload),
+    getPage: (payload) => ipcRenderer.invoke('qcLiveOutput:getPage', payload),
+    getDetail: (payload) => ipcRenderer.invoke('qcLiveOutput:getDetail', payload),
+    getPreviewDetails: (payload) => ipcRenderer.invoke('qcLiveOutput:getPreviewDetails', payload),
     clear: () => ipcRenderer.invoke('qcLiveOutput:clear'),
+  },
+  qcLogs: {
+    appendBatch: (entries) => ipcRenderer.invoke('qcLogs:appendBatch', { entries }),
+    getPage: (payload) => ipcRenderer.invoke('qcLogs:getPage', payload),
+    getFiltered: (payload) => ipcRenderer.invoke('qcLogs:getFiltered', payload),
+    clear: () => ipcRenderer.invoke('qcLogs:clear'),
+    onFlushed: (callback) => {
+      const listener = (_event, payload) => {
+        if (typeof callback === 'function') callback(payload)
+      }
+      ipcRenderer.on('qcLogs:flushed', listener)
+      return () => ipcRenderer.removeListener('qcLogs:flushed', listener)
+    },
   },
   brandAliases: {
     get: () => ipcRenderer.invoke('brandAliases:get'),

@@ -1,10 +1,10 @@
 import type { QcProcessStatus } from '../../types/qc'
-import type { QcResult } from '../../types/qc'
 import { buildQcEventPayload, emitQcEngineEvent } from './qcEngineEventBus'
 
 export function emitQcErrorNotification(args: {
   batchLabel: string | null
-  completed: QcResult[]
+  completedCount: number
+  passCount: number
   total: number
   status: QcProcessStatus
   startedAt: number | null
@@ -14,7 +14,8 @@ export function emitQcErrorNotification(args: {
     'onError',
     buildQcEventPayload({
       batchLabel: args.batchLabel,
-      completed: args.completed,
+      completedCount: args.completedCount,
+      passCount: args.passCount,
       total: args.total,
       status: args.status,
       startedAt: args.startedAt,

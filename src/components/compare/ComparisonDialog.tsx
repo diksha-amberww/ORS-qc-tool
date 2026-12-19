@@ -2,6 +2,7 @@ import {
   Accordion,
   AccordionDetails,
   AccordionSummary,
+  CircularProgress,
   Dialog,
   DialogContent,
   DialogTitle,
@@ -30,6 +31,7 @@ import { researchErrorMessage } from '../../utils/qcResearchSummary'
 type ComparisonDialogProps = {
   open: boolean
   result: QcResult | null
+  loading?: boolean
   onClose: () => void
 }
 
@@ -93,7 +95,7 @@ function FieldResult({ field }: { field: QcComparisonField }) {
         />
         {typeof field.score === 'number' ? (
           <Typography sx={{ fontSize: '10px', fontWeight: 700, fontFamily: fontFamilyMono }}>
-            Score {field.score}
+            Score {field.score}%
           </Typography>
         ) : null}
       </Box>
@@ -117,7 +119,26 @@ function FieldResult({ field }: { field: QcComparisonField }) {
   )
 }
 
-export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProps) {
+export function ComparisonDialog({ open, result, loading = false, onClose }: ComparisonDialogProps) {
+  if (!open) return null
+  if (loading && !result) {
+    return (
+      <Dialog
+        open={open}
+        onClose={onClose}
+        maxWidth="sm"
+        fullWidth
+        slotProps={{ paper: { sx: { borderRadius: 0.5 } } }}
+      >
+        <DialogContent sx={{ py: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
+          <CircularProgress size={20} />
+          <Typography sx={{ fontSize: '12.5px', color: 'text.secondary' }}>
+            Loading SKU details…
+          </Typography>
+        </DialogContent>
+      </Dialog>
+    )
+  }
   if (!result) return null
 
   const sourceLabel = result.sourceColumnLabel ?? 'Vendor'
@@ -399,6 +420,7 @@ export function ComparisonDialog({ open, result, onClose }: ComparisonDialogProp
             disableGutters
             elevation={0}
             defaultExpanded={false}
+            slotProps={{ transition: { unmountOnExit: true } }}
             sx={{
               border: '1px solid',
               borderColor: 'divider',

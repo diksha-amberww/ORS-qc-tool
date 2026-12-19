@@ -3,17 +3,18 @@ import { useQcToolVendorDisplayName } from '../../context/QcToolConfigContext'
 import { ExportBatchPanel } from './ExportBatchPanel'
 
 export function PartialExport() {
-  const { completed, total } = useBatchDemo()
+  const { totalCompletedCount, counts, total } = useBatchDemo()
   const vendorDisplayName = useQcToolVendorDisplayName()
 
   return (
     <ExportBatchPanel
       title="Partial export"
-      statusText={`${completed.length} finished`}
-      rows={completed}
+      statusText={`${totalCompletedCount} finished`}
+      counts={counts}
+      totalCount={totalCompletedCount}
       batchTotal={total}
       vendorDisplayName={vendorDisplayName}
-      exportEnabled={completed.length > 0}
+      exportEnabled={totalCompletedCount > 0}
       exportScope="partial"
     />
   )

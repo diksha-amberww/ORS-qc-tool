@@ -140,7 +140,7 @@ export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcCompariso
                     />
                     {typeof field.score === 'number' ? (
                       <Typography sx={{ fontSize: '10px', fontWeight: 700, fontFamily: 'monospace' }}>
-                        Score: {field.score}
+                        Score: {field.score}%
                       </Typography>
                     ) : null}
                     {field.reason ? (

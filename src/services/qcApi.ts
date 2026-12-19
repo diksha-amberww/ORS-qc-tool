@@ -1,6 +1,7 @@
 import type {
   QcBatchControlRequest,
   QcBatchControlResponse,
+  QcBatchSessionMetaResponse,
   QcBatchSessionResponse,
   QcStartBatchRequest,
   QcStartBatchResponse,
@@ -10,6 +11,7 @@ import type {
 } from '../types/qcUpload'
 import {
   clearUploadInProcess,
+  completeBatchInProcess,
   getBatchSessionInProcess,
   pauseBatchInProcess,
   resumeBatchInProcess,
@@ -76,4 +78,29 @@ export async function getQcBatchSession(sessionId: string): Promise<QcBatchSessi
     return bridge.getSession({ sessionId })
   }
   return getBatchSessionInProcess(sessionId)
+}
+
+export async function getQcBatchSessionMeta(sessionId: string): Promise<QcBatchSessionMetaResponse> {
+  const bridge = qcBridge()
+  if (bridge?.getSessionMeta) {
+    return bridge.getSessionMeta({ sessionId })
+  }
+  const session = await getQcBatchSession(sessionId)
+  if (!session.ok) return session
+  return {
+    ok: true,
+    sessionId: session.sessionId,
+    total: session.rows.length,
+    fieldIds: session.fieldIds,
+    state: session.state,
+  }
+}
+
+export async function completeQcBatch(sessionId: string): Promise<void> {
+  const bridge = qcBridge()
+  if (bridge?.completeBatch) {
+    await bridge.completeBatch({ sessionId })
+    return
+  }
+  completeBatchInProcess(sessionId)
 }

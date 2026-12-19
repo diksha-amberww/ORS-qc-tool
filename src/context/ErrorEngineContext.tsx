@@ -11,7 +11,7 @@ import { runErrorEngineRecovery } from '../errorEngine/recoveryOrchestrator'
 import { shouldRecoverVendorSession } from '../errorEngine/scrapeErrorPolicy'
 import { ScrapeOperationError, type ErrorEnginePhase } from '../errorEngine/types'
 import { cancelVendorSession, reloginVendorSession } from '../services/errorEngine/errorEngineApi'
-import { useLogs } from './LogsContext'
+import { useLogActions } from './LogsContext'
 import { useSettings } from './SettingsContext'
 
 type BatchRecoveryControls = {
@@ -32,7 +32,7 @@ const ErrorEngineContext = createContext<ErrorEngineContextValue | null>(null)
 
 export function ErrorEngineProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings()
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const [phase, setPhase] = useState<ErrorEnginePhase>('idle')
   const [statusMessage, setStatusMessage] = useState('')
   const recoveryInFlightRef = useRef(false)

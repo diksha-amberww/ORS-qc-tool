@@ -23,8 +23,8 @@ import { InputFieldChipSelect } from '../components/input/InputFieldChipSelect'
 import { RawScrapeComparePair, SandboxQcComparisons } from '../components/sandbox'
 import { QcVerdictChip } from '../components/status'
 import { useToast } from '../components/toast'
-import { useAiUsage } from '../context/AiUsageContext'
-import { useLogs } from '../context/LogsContext'
+import { useAiUsageActions } from '../context/AiUsageContext'
+import { useLogActions } from '../context/LogsContext'
 import { useBrandAliases } from '../context/BrandAliasContext'
 import { useSettings } from '../context/SettingsContext'
 import { useAppTheme } from '../theme'
@@ -44,7 +44,7 @@ import {
   type SandboxTerminalLine,
 } from '../data/sandboxQc'
 import { VENDOR_INTEGRATION_ID } from '../config/vendorIntegration'
-import { useBatchDemo } from '../context/BatchDemoContext'
+import { useBatchActions } from '../context/BatchDemoContext'
 import { listingQcPayloadToSandboxQcResult } from '../services/qc/listingQcMapper'
 import { sandboxQcResultToQcResult } from '../services/qc/sandboxToQcResult'
 import { formatUsd } from '../utils/aiPricing'
@@ -230,7 +230,7 @@ export type SandboxPageProps = {
 
 export function SandboxPage({ onQcComplete }: SandboxPageProps) {
   const { showToast } = useToast()
-  const { recordSandboxResult } = useBatchDemo()
+  const { recordSandboxResult } = useBatchActions()
   const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
   const cleanButtonSx = useMemo(
     () =>
@@ -243,8 +243,8 @@ export function SandboxPage({ onQcComplete }: SandboxPageProps) {
       }),
     [cleanButtonActive],
   )
-  const { recordUsage } = useAiUsage()
-  const { appendLog } = useLogs()
+  const { recordUsage } = useAiUsageActions()
+  const { appendLog } = useLogActions()
   const { settings } = useSettings()
   const { brandCompanyTable, aliasPairs, autoAcceptExactBrandMatchFromQc } = useBrandAliases()
   const { mode } = useAppTheme()
@@ -392,18 +392,32 @@ export function SandboxPage({ onQcComplete }: SandboxPageProps) {
           brandCompanyTable: [...brandCompanyTable],
           brandAliases: [...brandCompanyTable],
         })
-        if (gen !== runGenRef.current) return
-        if (!backend.ok) {
+        if (backend.ok && !backend.persisted) {
+          const mapped = listingQcPayloadToSandboxQcResult(backend.result)
+          if (mapped.inputTokens > 0 || mapped.outputTokens > 0) {
+            recordUsage(mapped.inputTokens, mapped.outputTokens, mapped.usageCalls)
+          }
+          if (gen !== runGenRef.current) return
+          result = mapped
+        } else if (!backend.ok) {
+          if (gen !== runGenRef.current) return
           setErrors([backend.error])
           finishRunningUi()
           return
+        } else {
+          if (gen !== runGenRef.current) return
+          setErrors(['Unexpected persisted response in sandbox mode'])
+          finishRunningUi()
+          return
         }
-        result = listingQcPayloadToSandboxQcResult(backend.result)
       } else {
         result = buildSandboxQcResult(row, settings, {
           brandCompanyTable,
           brandAliases: brandCompanyTable.length ? brandCompanyTable : aliasPairs,
         })
+        if (result.inputTokens > 0 || result.outputTokens > 0) {
+          recordUsage(result.inputTokens, result.outputTokens, result.usageCalls)
+        }
       }
     } catch (error) {
       if (gen !== runGenRef.current) return
@@ -446,9 +460,6 @@ export function SandboxPage({ onQcComplete }: SandboxPageProps) {
       setQcResult(result)
       setShowResults(true)
       finishRunningUi()
-      if (result.inputTokens > 0 || result.outputTokens > 0) {
-        recordUsage(result.inputTokens, result.outputTokens, result.usageCalls)
-      }
 
       logQcRowVerdict(appendLog, sandboxQcResultToQcResult(result), {
         batchLabel: 'Sandbox',

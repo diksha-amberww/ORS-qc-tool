@@ -57,4 +57,14 @@ export type QcBatchSessionResponse =
     }
   | { ok: false; error: string }
 
+export type QcBatchSessionMetaResponse =
+  | {
+      ok: true
+      sessionId: string
+      total: number
+      fieldIds: string[]
+      state: QcBatchSessionState
+    }
+  | { ok: false; error: string }
+
 export type QcClearUploadResponse = { ok: true }

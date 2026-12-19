@@ -23,7 +23,8 @@ function buildExportFileName(
 
 /** In-process export (web / dev) — same validation and file content as the Electron main process. */
 export async function exportQcBatchInProcess(request: QcExportRequest): Promise<QcExportResponse> {
-  const { scope, format, filter, results, batchTotal } = request
+  const { scope, format, filter, batchTotal } = request
+  const results = request.results ?? []
 
   if (scope === 'partial' && results.length === 0) {
     return { ok: false, error: 'No finished QC rows to export yet.' }

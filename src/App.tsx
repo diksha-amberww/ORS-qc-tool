@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box } from '@mui/material'
 import { ThemeContextProvider } from './theme'
 import { AiUsageProvider } from './context/AiUsageContext'
 import { QcToolConfigProvider } from './context/QcToolConfigContext'
-import { BatchDemoProvider, useBatchDemo, type StartQcPayload } from './context/BatchDemoContext'
+import { BatchDemoProvider, useBatchActions, type StartQcPayload } from './context/BatchDemoContext'
 import { ErrorEngineProvider } from './context/ErrorEngineContext'
 import { LogsProvider } from './context/LogsContext'
 import { BrandAliasProvider } from './context/BrandAliasContext'
@@ -26,19 +26,7 @@ import { Bitrix24SettingsProvider } from './context/Bitrix24SettingsContext'
 import { Bitrix24NotificationBridge } from './context/Bitrix24NotificationBridge'
 import { QcLogBridge } from './components/logging/QcLogBridge'
 
-const NAV_KEYS: NavItemKey[] = [
-  'upload',
-  'live',
-  'export',
-  'exportCustomize',
-  'logs',
-  'sandbox',
-  'costs',
-  'credentials',
-  'settings',
-  'brandAlias',
-  'bitrix24',
-]
+const PERSISTENT_TABS = new Set<NavItemKey>(['upload', 'sandbox'])
 
 /** Sandbox → Live handoff: fade out, brief hold, fade in. */
 const SANDBOX_TO_LIVE_FADE_OUT_MS = 320
@@ -51,7 +39,7 @@ function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [contentOpacity, setContentOpacity] = useState(1)
   const [contentTransitionMs, setContentTransitionMs] = useState(SANDBOX_TO_LIVE_FADE_OUT_MS)
-  const { start } = useBatchDemo()
+  const { start } = useBatchActions()
   const transitionTimersRef = useRef<number[]>([])
 
   const clearTransitionTimers = useCallback(() => {
@@ -96,20 +84,33 @@ function AppShell() {
     [clearTransitionTimers],
   )
 
-  const pageNodes = useMemo(
-    () => ({
-      upload: <UploadPage onStartQc={handleStartQc} />,
-      live: <LiveOutputPage />,
-      export: <ExportPage />,
-      exportCustomize: <ExportCustomizationPage />,
-      logs: <LogsPage />,
-      sandbox: <SandboxPage onQcComplete={handleSandboxQcComplete} />,
-      costs: <AiCostsPage />,
-      credentials: <CredentialsPage />,
-      settings: <SettingsPage />,
-      brandAlias: <BrandAliasPage />,
-      bitrix24: <Bitrix24IntegrationPage />,
-    }),
+  const renderPage = useCallback(
+    (key: NavItemKey) => {
+      switch (key) {
+        case 'upload':
+          return <UploadPage onStartQc={handleStartQc} />
+        case 'live':
+          return <LiveOutputPage />
+        case 'export':
+          return <ExportPage />
+        case 'exportCustomize':
+          return <ExportCustomizationPage />
+        case 'logs':
+          return <LogsPage />
+        case 'sandbox':
+          return <SandboxPage onQcComplete={handleSandboxQcComplete} />
+        case 'costs':
+          return <AiCostsPage />
+        case 'credentials':
+          return <CredentialsPage />
+        case 'settings':
+          return <SettingsPage />
+        case 'brandAlias':
+          return <BrandAliasPage />
+        case 'bitrix24':
+          return <Bitrix24IntegrationPage />
+      }
+    },
     [handleStartQc, handleSandboxQcComplete],
   )
 
@@ -136,19 +137,38 @@ function AppShell() {
             transition: `opacity ${contentTransitionMs}ms ${SANDBOX_TO_LIVE_EASE}, transform ${contentTransitionMs}ms ${SANDBOX_TO_LIVE_EASE}`,
           }}
         >
-          {NAV_KEYS.map((key) => (
+          <Box
+            sx={{
+              display: activeTab === 'upload' ? 'block' : 'none',
+              height: '100%',
+              overflow: 'hidden',
+            }}
+            aria-hidden={activeTab !== 'upload'}
+          >
+            {renderPage('upload')}
+          </Box>
+          <Box
+            sx={{
+              display: activeTab === 'sandbox' ? 'block' : 'none',
+              height: '100%',
+              overflow: 'hidden',
+            }}
+            aria-hidden={activeTab !== 'sandbox'}
+          >
+            {renderPage('sandbox')}
+          </Box>
+          {!PERSISTENT_TABS.has(activeTab) && (
             <Box
-              key={key}
+              key={activeTab}
               sx={{
-                display: activeTab === key ? 'block' : 'none',
+                display: 'block',
                 height: '100%',
                 overflow: 'hidden',
               }}
-              aria-hidden={activeTab !== key}
             >
-              {pageNodes[key]}
+              {renderPage(activeTab)}
             </Box>
-          ))}
+          )}
         </Box>
       </Box>
     </Box>

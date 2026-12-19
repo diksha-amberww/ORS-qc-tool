@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   Box,
@@ -29,10 +29,13 @@ import { useToast } from '../components/toast'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { useAppTheme } from '../theme'
 import { generateCustomExcel } from '../services/customExportApi'
+import { getBrowserFallbackResults, getLiveOutputPreviewDetails } from '../services/qcLiveOutputApi'
 import type { CustomExportConfig, CustomExportSummary } from '../types/customExport'
+import type { QcResult } from '../types/qc'
+import { isElectronDesktop } from '../utils/electronBridge'
 import {
-  draftToColumnKeys,
-  mergeDraftWithCatalog,
+  draftToColumnKeysFromSchema,
+  mergeDraftWithSchema,
   readExportDraft,
   readLockedExportSnapshot,
   writeExportDraft,
@@ -43,11 +46,10 @@ import {
   listCustomExportTemplates,
   saveCustomExportTemplate,
 } from '../utils/customExportStorage'
-import { countExportVerdicts, filterQcResultsForExport } from '../utils/qcExport'
 import {
+  buildExportCatalogFromSchema,
   buildExportRowValues,
   buildMandatoryExportColumns,
-  discoverExportCatalog,
   type ExportColumnDef,
 } from '../utils/qcExportColumns'
 import { VerdictFilterChipGroup } from '../components/export/VerdictFilterChipGroup'
@@ -71,20 +73,16 @@ function formatTimeTaken(startedAt: number | null, status: string, now: number):
 }
 
 function buildSummary(
-  rows: ReturnType<typeof filterQcResultsForExport>,
+  counts: { all: number; pass: number; fail: number; manual: number; exceptions: number },
+  filter: CustomExportDraft['verdictFilter'],
   startedAt: number | null,
   status: string,
   now: number,
 ): CustomExportSummary {
-  let pass = 0
-  let fail = 0
-  let manual = 0
-  for (const r of rows) {
-    if (r.verdict === 'PASS') pass++
-    else if (r.verdict === 'FAIL') fail++
-    else manual++
-  }
-  const total = rows.length
+  const pass = filter === 'all' || filter === 'pass' ? counts.pass : 0
+  const fail = filter === 'all' || filter === 'fail' ? counts.fail : 0
+  const manual = filter === 'all' || filter === 'manual' ? counts.manual : 0
+  const total = counts[filter] ?? counts.all
   const passPct = total > 0 ? `${((pass / total) * 100).toFixed(1)}%` : '0%'
   const failPct = total > 0 ? `${((fail / total) * 100).toFixed(1)}%` : '0%'
   return {
@@ -172,7 +170,8 @@ function thinScrollbarSx(isDark: boolean) {
 }
 
 export function ExportCustomizationPage() {
-  const { completed, status, startedAt } = useBatchDemo()
+  const { totalCompletedCount, counts, discoveredSchema, status, startedAt, dataVersion } =
+    useBatchDemo()
   const { showToast } = useToast()
   const { mode } = useAppTheme()
   const isDark = mode === 'dark'
@@ -181,21 +180,26 @@ export function ExportCustomizationPage() {
   const [templateName, setTemplateName] = useState('')
   const [templates, setTemplates] = useState(() => listCustomExportTemplates())
   const [exporting, setExporting] = useState(false)
+  const [previewRows, setPreviewRows] = useState<QcResult[]>([])
+  const previewReqRef = useRef(0)
 
   const isLocked = isBatchExportLocked(status)
 
-  const { mandatory, optional } = useMemo(() => discoverExportCatalog(completed), [completed])
+  const { mandatory, optional } = useMemo(
+    () => buildExportCatalogFromSchema(discoveredSchema),
+    [discoveredSchema],
+  )
   const optionalByKey = useMemo(() => new Map(optional.map((c) => [c.key, c])), [optional])
   const mandatoryColumns = useMemo(() => buildMandatoryExportColumns(), [])
 
   useEffect(() => {
     if (isLocked) {
       const snapshot = readLockedExportSnapshot()
-      if (snapshot) setDraft(mergeDraftWithCatalog(snapshot, completed))
+      if (snapshot) setDraft(mergeDraftWithSchema(snapshot, discoveredSchema))
       return
     }
-    setDraft((prev) => mergeDraftWithCatalog(prev, completed))
-  }, [completed, isLocked])
+    setDraft((prev) => mergeDraftWithSchema(prev, discoveredSchema))
+  }, [discoveredSchema, isLocked])
 
   useEffect(() => {
     if (isLocked) return
@@ -204,7 +208,6 @@ export function ExportCustomizationPage() {
 
   useEffect(() => {
     if (status !== 'running' && status !== 'paused') {
-      setNow(Date.now())
       return
     }
     const id = window.setInterval(() => setNow(Date.now()), 500)
@@ -214,14 +217,14 @@ export function ExportCustomizationPage() {
   const effectiveDraft = useMemo(() => {
     if (isLocked) {
       const snapshot = readLockedExportSnapshot()
-      if (snapshot) return mergeDraftWithCatalog(snapshot, completed)
+      if (snapshot) return mergeDraftWithSchema(snapshot, discoveredSchema)
     }
     return draft
-  }, [completed, draft, isLocked])
+  }, [discoveredSchema, draft, isLocked])
 
   const activeColumnKeys = useMemo(
-    () => draftToColumnKeys(effectiveDraft, completed),
-    [effectiveDraft, completed],
+    () => draftToColumnKeysFromSchema(effectiveDraft, discoveredSchema),
+    [effectiveDraft, discoveredSchema],
   )
 
   const previewHeaders = useMemo(() => {
@@ -229,18 +232,30 @@ export function ExportCustomizationPage() {
     return activeColumnKeys.map((key) => catalog.get(key)?.label ?? key)
   }, [activeColumnKeys, mandatory, optional])
 
-  const verdictCounts = useMemo(() => countExportVerdicts(completed), [completed])
+  const verdictCounts = counts
+  const filteredRowCount = counts[effectiveDraft.verdictFilter] ?? counts.all
 
-  const filteredRows = useMemo(
-    () => filterQcResultsForExport(completed, effectiveDraft.verdictFilter),
-    [completed, effectiveDraft.verdictFilter],
-  )
-
-  const previewRows = useMemo(() => filteredRows.slice(0, PREVIEW_LIMIT), [filteredRows])
+  useEffect(() => {
+    const reqId = ++previewReqRef.current
+    const timer = window.setTimeout(
+      () => {
+        void getLiveOutputPreviewDetails({
+          filter: effectiveDraft.verdictFilter,
+          limit: PREVIEW_LIMIT,
+          order: 'desc',
+        }).then((items) => {
+          if (reqId !== previewReqRef.current) return
+          setPreviewRows(items)
+        })
+      },
+      status === 'running' ? 250 : 0,
+    )
+    return () => window.clearTimeout(timer)
+  }, [effectiveDraft.verdictFilter, dataVersion, status])
 
   const summary = useMemo(
-    () => buildSummary(filteredRows, startedAt, status, now),
-    [filteredRows, startedAt, status, now],
+    () => buildSummary(counts, effectiveDraft.verdictFilter, startedAt, status, now),
+    [counts, effectiveDraft.verdictFilter, startedAt, status, now],
   )
 
   const optionalEnabledCount = useMemo(
@@ -276,10 +291,10 @@ export function ExportCustomizationPage() {
         showToast('Cannot load templates while export settings are locked', 'warning')
         return
       }
-      setDraft(mergeDraftWithCatalog(config, completed))
+      setDraft(mergeDraftWithSchema(config, discoveredSchema))
       showToast('Template loaded', 'success')
     },
-    [completed, isLocked, showToast],
+    [discoveredSchema, isLocked, showToast],
   )
 
   const handleSaveTemplate = useCallback(() => {
@@ -297,53 +312,52 @@ export function ExportCustomizationPage() {
 
   const handleExport = useCallback(async () => {
     const exportDraft = isLocked
-      ? mergeDraftWithCatalog(readLockedExportSnapshot() ?? effectiveDraft, completed)
+      ? mergeDraftWithSchema(readLockedExportSnapshot() ?? effectiveDraft, discoveredSchema)
       : draft
-    const columnKeys = draftToColumnKeys(exportDraft, completed)
+    const columnKeys = draftToColumnKeysFromSchema(exportDraft, discoveredSchema)
 
-    if (completed.length === 0) {
+    if (totalCompletedCount === 0) {
       showToast('No QC results to export yet', 'warning')
       return
     }
-    if (filteredRows.length === 0) {
+    const countForFilter = counts[exportDraft.verdictFilter] ?? counts.all
+    if (countForFilter === 0) {
       showToast('No rows match the current verdict filter', 'warning')
       return
     }
 
-    const exportSummary = buildSummary(
-      filterQcResultsForExport(completed, exportDraft.verdictFilter),
-      startedAt,
-      status,
-      now,
-    )
+    const exportSummary = buildSummary(counts, exportDraft.verdictFilter, startedAt, status, now)
 
     setExporting(true)
     try {
       const result = await generateCustomExcel({
-        results: completed,
+        results: isElectronDesktop() ? undefined : getBrowserFallbackResults(),
         filter: exportDraft.verdictFilter,
         columnKeys,
         includeSummarySheet: exportDraft.includeSummarySheet,
         summary: exportSummary,
       })
       if (!result.ok) {
-        showToast(result.error, 'error')
+        const cancelled = result.error.toLowerCase().includes('cancel')
+        showToast(result.error, cancelled ? 'info' : 'error')
         return
       }
-      showToast(`Exported ${result.rowCount} row(s) · ${result.fileName}`, 'success')
+      const dest = result.filePath ?? result.fileName
+      showToast(`Exported ${result.rowCount} row(s) · ${dest}`, 'success')
     } finally {
       setExporting(false)
     }
   }, [
-    completed,
+    counts,
+    discoveredSchema,
     draft,
     effectiveDraft,
-    filteredRows.length,
     isLocked,
     now,
     showToast,
     startedAt,
     status,
+    totalCompletedCount,
   ])
 
   const controlsDisabled = isLocked
@@ -469,7 +483,7 @@ export function ExportCustomizationPage() {
         <Button
           variant="contained"
           color="primary"
-          disabled={exporting || completed.length === 0}
+          disabled={exporting || totalCompletedCount === 0}
           startIcon={
             exporting ? <CircularProgress size={16} color="inherit" /> : <FileDownloadOutlinedIcon />
           }
@@ -560,7 +574,7 @@ export function ExportCustomizationPage() {
               isDark={isDark}
             />
             <Typography sx={{ fontSize: '11px', color: 'text.secondary', mt: 1.35 }}>
-              {filteredRows.length} row{filteredRows.length === 1 ? '' : 's'} will be exported
+              {filteredRowCount} row{filteredRowCount === 1 ? '' : 's'} will be exported
             </Typography>
           </Box>
 
@@ -855,7 +869,7 @@ export function ExportCustomizationPage() {
               <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.25 }}>
                 {emptyPreview
                   ? 'No QC rows yet'
-                  : `Showing ${previewRows.length} of ${filteredRows.length} · ${activeColumnKeys.length} columns`}
+                  : `Showing ${previewRows.length} of ${filteredRowCount} · ${activeColumnKeys.length} columns`}
                 {isLocked ? ' · locked' : ''}
               </Typography>
             </Box>
@@ -895,10 +909,10 @@ export function ExportCustomizationPage() {
                 <PreviewOutlinedIcon sx={{ fontSize: 28 }} />
               </Box>
               <Typography sx={{ fontSize: '15px', fontWeight: 650, mb: 0.75 }}>
-                {completed.length === 0 ? 'Preview waiting for QC results' : 'No rows match this filter'}
+                {totalCompletedCount === 0 ? 'Preview waiting for QC results' : 'No rows match this filter'}
               </Typography>
               <Typography sx={{ fontSize: '13px', color: 'text.secondary', maxWidth: 380, lineHeight: 1.55 }}>
-                {completed.length === 0
+                {totalCompletedCount === 0
                   ? 'Pick filters and columns on the left, then run QC from Upload. Rows appear here as they finish.'
                   : 'Change the verdict filter to see matching results in this preview.'}
               </Typography>

@@ -55,3 +55,69 @@ export type QcResult = {
 
 export type { QcLogEntry, LogCategory, LogCategoryInput, AppendLogInput } from './log'
 export { LOG_CATEGORIES } from './log'
+
+export type LiveCompareYesNo = 'YES' | 'NO' | '—'
+
+export type LiveOutputFilter = 'all' | 'pass' | 'fail' | 'manual' | 'exceptions'
+
+export type LiveOutputRowSummary = {
+  seq: number
+  id: string
+  batchLabel?: string | null
+  source: string
+  verdict: QcVerdict
+  isException: boolean
+  sku: string
+  asin: string
+  brand: string
+  brandRes: LiveCompareYesNo
+  modelRes: LiveCompareYesNo
+  packRes: LiveCompareYesNo
+  upcRes: LiveCompareYesNo
+  titleRes: LiveCompareYesNo
+  imageRes: LiveCompareYesNo
+  reason: string
+  identitySummary: string
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  createdAt: number
+}
+
+export type DiscoveredSchemaField = {
+  key: string
+  label: string
+}
+
+export type LiveOutputDiscoveredSchema = {
+  sourceLabel: string
+  targetLabel: string
+  identityFields: DiscoveredSchemaField[]
+  comparisonFields: DiscoveredSchemaField[]
+}
+
+export type LiveOutputStats = {
+  totalCount: number
+  counts: {
+    all: number
+    pass: number
+    fail: number
+    manual: number
+    exceptions: number
+  }
+  batchCounts: {
+    pass: number
+    fail: number
+    manual: number
+  }
+  aiTotals: {
+    inputTokens: number
+    outputTokens: number
+    costUsd: number
+  }
+  runSeq: number
+  currentBatchLabel: string | null
+  startedAt: number | null
+  batchOrigin: number
+  discoveredSchema: LiveOutputDiscoveredSchema
+}

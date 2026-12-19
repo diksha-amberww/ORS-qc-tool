@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -14,10 +14,12 @@ import { PageFrame } from '../components/layout/PageFrame'
 import { ExportVendorIdentity, FullExport, PartialExport } from '../components/export'
 import { QcVerdictChip } from '../components/status'
 import { useToast } from '../components/toast'
-import { useBatchDemo } from '../context/BatchDemoContext'
+import { useBatchActions, useBatchDemo } from '../context/BatchDemoContext'
 import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
 import { clearQcUpload } from '../services/qcApi'
+import { getLiveOutputPage } from '../services/qcLiveOutputApi'
 import { useAppTheme } from '../theme'
+import type { LiveOutputRowSummary } from '../types/qc'
 
 const EXPORT_PREVIEW_LIMIT = 10
 
@@ -71,12 +73,15 @@ const headCellSx = (isDark: boolean, border: string) =>
   }) as const
 
 export function ExportPage() {
-  const { completed, total, status, startedAt, reset } = useBatchDemo()
+  const { totalCompletedCount, counts, total, status, startedAt, dataVersion } = useBatchDemo()
+  const { reset } = useBatchActions()
   const { mode } = useAppTheme()
   const { showToast } = useToast()
   const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
   const [now, setNow] = useState(() => Date.now())
   const [cleaning, setCleaning] = useState(false)
+  const [previewRows, setPreviewRows] = useState<LiveOutputRowSummary[]>([])
+  const previewReqRef = useRef(0)
   const isDark = mode === 'dark'
   const border = isDark ? '#2a2a2a' : 'divider'
 
@@ -93,34 +98,22 @@ export function ExportPage() {
   )
 
   useEffect(() => {
-    if (status !== 'running') {
-      setNow(Date.now())
-      return
-    }
-    const id = window.setInterval(() => setNow(Date.now()), 250)
+    if (status !== 'running') return
+    const id = window.setInterval(() => setNow(Date.now()), 500)
     return () => window.clearInterval(id)
   }, [status])
 
-  const counts = useMemo(() => {
-    let pass = 0
-    let fail = 0
-    let manual = 0
-    for (const r of completed) {
-      if (r.verdict === 'PASS') pass++
-      else if (r.verdict === 'FAIL') fail++
-      else manual++
-    }
-    return { pass, fail, manual }
-  }, [completed])
+  useEffect(() => {
+    const reqId = ++previewReqRef.current
+    void getLiveOutputPage({ page: 1, pageSize: EXPORT_PREVIEW_LIMIT, order: 'desc' }).then((res) => {
+      if (reqId !== previewReqRef.current) return
+      setPreviewRows(res.items)
+    })
+  }, [dataVersion])
 
-  const remaining = Math.max(total - completed.length, 0)
-  const speedLabel = formatSpeedPerSku(startedAt, completed.length, now)
-  const progressTotal = total > 0 ? total : completed.length
-
-  const previewRows = useMemo(
-    () => [...completed].reverse().slice(0, EXPORT_PREVIEW_LIMIT),
-    [completed],
-  )
+  const remaining = Math.max(total - totalCompletedCount, 0)
+  const speedLabel = formatSpeedPerSku(startedAt, totalCompletedCount, now)
+  const progressTotal = total > 0 ? total : totalCompletedCount
 
   const handleClean = useCallback(() => {
     if (cleaning) return
@@ -130,6 +123,7 @@ export function ExportPage() {
       try {
         await clearQcUpload()
         await reset()
+        setPreviewRows([])
         showToast('Export data cleared — batch reset', 'info')
       } finally {
         setCleaning(false)
@@ -173,7 +167,7 @@ export function ExportPage() {
           variant="outlined"
           color="primary"
           onClick={handleClean}
-          disabled={cleaning || (completed.length === 0 && status === 'idle')}
+          disabled={cleaning || (totalCompletedCount === 0 && status === 'idle')}
           sx={cleanButtonSx}
         >
           Clean
@@ -246,7 +240,7 @@ export function ExportPage() {
             TOTAL SKU PROGRESS
           </Typography>
           <Typography sx={{ fontSize: '26px', fontWeight: 800, mt: 0.35, fontVariantNumeric: 'tabular-nums' }}>
-            {completed.length} / {progressTotal}
+            {totalCompletedCount} / {progressTotal}
           </Typography>
           <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.5 }}>
             {remaining} remaining
@@ -284,7 +278,7 @@ export function ExportPage() {
         <Typography sx={{ fontSize: '13px', fontWeight: 700, mb: 1 }}>
           Preview
           <Typography component="span" sx={{ fontSize: '12px', fontWeight: 400, color: 'text.secondary', ml: 1 }}>
-            Showing up to {EXPORT_PREVIEW_LIMIT} of {completed.length} results
+            Showing up to {EXPORT_PREVIEW_LIMIT} of {totalCompletedCount} results
           </Typography>
         </Typography>
         <Paper
@@ -345,7 +339,7 @@ export function ExportPage() {
                     {result.id}
                   </TableCell>
                   <TableCell sx={{ fontSize: '12px', borderColor: border, py: 0.9, px: 1.25 }}>
-                    {result.identity.map((f) => f.value).filter(Boolean).join(' · ') || '—'}
+                    {result.identitySummary || '—'}
                   </TableCell>
                 </TableRow>
               ))}

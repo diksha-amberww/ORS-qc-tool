@@ -2,8 +2,7 @@ import { AVAILABLE_INPUT_FIELDS, fieldsFromIds, type InputFieldDef } from '../..
 import { parseDelimitedText, validateRows, type InputRow } from '../../utils/inputParse'
 import type { QcUploadMode, QcValidateRequest } from '../../types/qcUpload'
 
-export const QC_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
-export const QC_UPLOAD_MAX_ROWS = 15_000
+export const QC_UPLOAD_MAX_BYTES = 100 * 1024 * 1024
 export const QC_UPLOAD_MIN_ROWS = 1
 const ALLOWED_FILE_EXTENSIONS = new Set(['.csv', '.txt', '.tsv'])
 
@@ -96,9 +95,6 @@ export function runUploadValidation(request: QcValidateRequest): UploadValidatio
   const { rows, errors: parseErrors } = parseDelimitedText(raw, fields)
   errors.push(...parseErrors)
 
-  if (rows.length > QC_UPLOAD_MAX_ROWS) {
-    errors.push(`Too many rows (${rows.length}). Maximum is ${QC_UPLOAD_MAX_ROWS}.`)
-  }
   if (rows.length < QC_UPLOAD_MIN_ROWS && parseErrors.length === 0) {
     errors.push('At least one data row is required')
   }

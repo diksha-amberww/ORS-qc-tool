@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Accordion,
   AccordionDetails,
@@ -17,14 +17,19 @@ import {
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { PageFrame } from '../components/layout/PageFrame'
 import { ConfirmDialog } from '../components/confirm'
+import { Pagination, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useToast } from '../components/toast'
 import { useAiUsage } from '../context/AiUsageContext'
-import { useBatchDemo } from '../context/BatchDemoContext'
+import { useBatchActions, useBatchDemo } from '../context/BatchDemoContext'
 import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
 import { clearQcUpload } from '../services/qcApi'
-import { AI_COSTS_SUBTITLE, formatUsd, tokenCostUsd } from '../utils/aiPricing'
+import { getLiveOutputPage } from '../services/qcLiveOutputApi'
+import { AI_COSTS_SUBTITLE, formatUsd } from '../utils/aiPricing'
 import { fontFamilyMono } from '../theme/typography'
 import { useAppTheme } from '../theme'
+import type { LiveOutputRowSummary } from '../types/qc'
+
+const BREAKDOWN_PAGE_SIZE_OPTIONS = [...DEFAULT_PAGE_SIZE_OPTIONS]
 
 function CostMetric({
   label,
@@ -66,7 +71,9 @@ function CostMetric({
 }
 
 export function AiCostsPage() {
-  const { completed, total, running, reset } = useBatchDemo()
+  const { aiTotals, totalCompletedCount, total, batchCompletedCount, status, running, dataVersion } =
+    useBatchDemo()
+  const { reset } = useBatchActions()
   const { allTimeInputTokens, allTimeOutputTokens, allTimeCostUsd, resetAllTimeUsage } = useAiUsage()
   const { showToast } = useToast()
   const { mode } = useAppTheme()
@@ -75,6 +82,13 @@ export function AiCostsPage() {
   const [resetLifetimeOpen, setResetLifetimeOpen] = useState(false)
   const [resetMetricsOpen, setResetMetricsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  const [breakdownExpanded, setBreakdownExpanded] = useState(false)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
+  const [breakdownRows, setBreakdownRows] = useState<LiveOutputRowSummary[]>([])
+  const [breakdownTotal, setBreakdownTotal] = useState(0)
+  const reqRef = useRef(0)
 
   const metricsFlash = useCleanButtonFlash()
   const lifetimeFlash = useCleanButtonFlash()
@@ -105,44 +119,24 @@ export function AiCostsPage() {
     [lifetimeFlash.active],
   )
 
-  const { inputTokens, outputTokens, batchCost } = useMemo(() => {
-    let input = 0
-    let output = 0
-    let batchCost = 0
-    completed.forEach((r) => {
-      input += r.inputTokens ?? 0
-      output += r.outputTokens ?? 0
-      batchCost += tokenCostUsd(r.inputTokens ?? 0, r.outputTokens ?? 0, r.usageCalls)
+  useEffect(() => {
+    if (!breakdownExpanded) return
+    const reqId = ++reqRef.current
+    void getLiveOutputPage({ page, pageSize, order: 'desc' }).then((res) => {
+      if (reqId !== reqRef.current) return
+      setBreakdownRows(res.items)
+      setBreakdownTotal(res.totalItems)
     })
-    return { inputTokens: input, outputTokens: output, batchCost }
-  }, [completed])
+  }, [breakdownExpanded, page, pageSize, dataVersion])
 
-  const skuCount = completed.length
+  const { inputTokens, outputTokens, costUsd: batchCost } = aiTotals
+  const skuCount = totalCompletedCount
   const perSku = skuCount > 0 ? batchCost / skuCount : 0
   const per1000 = perSku * 1000
   const per10000 = perSku * 10000
-  const progressTotal = total > 0 ? total : skuCount
-
-  const callBreakdown = useMemo(
-    () =>
-      [...completed].reverse().map((result) => {
-        const input = result.inputTokens ?? 0
-        const output = result.outputTokens ?? 0
-        const identity =
-          result.identity
-            .map((f) => f.value)
-            .filter(Boolean)
-            .join(' · ') || result.id
-        return {
-          id: result.id,
-          identity,
-          input,
-          output,
-          cost: tokenCostUsd(input, output, result.usageCalls),
-        }
-      }),
-    [completed],
-  )
+  const isActiveBatch = status === 'running' || status === 'paused'
+  const progressCurrent = isActiveBatch ? batchCompletedCount : skuCount
+  const progressTotal = isActiveBatch && total > 0 ? total : skuCount
 
   const handleResetMetrics = useCallback(async () => {
     if (busy) return
@@ -151,6 +145,9 @@ export function AiCostsPage() {
     try {
       await clearQcUpload()
       await reset()
+      setPage(1)
+      setBreakdownRows([])
+      setBreakdownTotal(0)
       showToast('Live run metrics cleared — batch reset', 'info')
     } finally {
       setBusy(false)
@@ -178,7 +175,7 @@ export function AiCostsPage() {
             fontVariantNumeric: 'tabular-nums',
           }}
         >
-          {skuCount} / {progressTotal} SKUs in current run
+          {progressCurrent} / {progressTotal} SKUs in current run
         </Typography>
       }
     >
@@ -294,6 +291,9 @@ export function AiCostsPage() {
       <Accordion
         disableGutters
         elevation={0}
+        expanded={breakdownExpanded}
+        onChange={(_, expanded) => setBreakdownExpanded(expanded)}
+        slotProps={{ transition: { unmountOnExit: true } }}
         sx={{
           borderRadius: '4px !important',
           border: '1px solid',
@@ -312,80 +312,94 @@ export function AiCostsPage() {
           }}
         >
           <Typography sx={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.06em', color: 'text.secondary' }}>
-            SESSION & CALL BREAKDOWN
+            SESSION & CALL BREAKDOWN ({skuCount})
           </Typography>
         </AccordionSummary>
         <AccordionDetails sx={{ px: 0, pt: 0, pb: 0, borderTop: '1px solid', borderColor: 'divider' }}>
-          {callBreakdown.length === 0 ? (
+          {skuCount === 0 ? (
             <Typography sx={{ fontSize: '12px', color: 'text.secondary', px: 2, py: 2 }}>
               No finished SKUs in the current run yet. Breakdown fills as QC completes.
             </Typography>
           ) : (
-            <Box sx={{ overflow: 'auto', maxHeight: 280 }}>
-              <Table size="small" stickyHeader>
-                <TableHead>
-                  <TableRow>
-                    {['SKU / Identity', 'Input', 'Output', 'Cost (USD)'].map((col) => (
-                      <TableCell
-                        key={col}
-                        sx={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          letterSpacing: '0.06em',
-                          textTransform: 'uppercase',
-                          color: 'text.secondary',
-                          bgcolor: isDark ? '#141416' : 'background.paper',
-                          py: 1,
-                          px: 1.5,
-                        }}
-                      >
-                        {col}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {callBreakdown.map((row) => (
-                    <TableRow key={row.id}>
-                      <TableCell sx={{ fontSize: '12px', py: 0.85, px: 1.5 }}>{row.identity}</TableCell>
-                      <TableCell
-                        sx={{
-                          fontSize: '12px',
-                          fontFamily: fontFamilyMono,
-                          fontVariantNumeric: 'tabular-nums',
-                          py: 0.85,
-                          px: 1.5,
-                        }}
-                      >
-                        {row.input.toLocaleString()}
-                      </TableCell>
-                      <TableCell
-                        sx={{
-                          fontSize: '12px',
-                          fontFamily: fontFamilyMono,
-                          fontVariantNumeric: 'tabular-nums',
-                          py: 0.85,
-                          px: 1.5,
-                        }}
-                      >
-                        {row.output.toLocaleString()}
-                      </TableCell>
-                      <TableCell
-                        sx={{
-                          fontSize: '12px',
-                          fontFamily: fontFamilyMono,
-                          fontVariantNumeric: 'tabular-nums',
-                          py: 0.85,
-                          px: 1.5,
-                        }}
-                      >
-                        {formatUsd(row.cost)}
-                      </TableCell>
+            <>
+              <Box sx={{ overflow: 'auto', maxHeight: 320 }}>
+                <Table size="small" stickyHeader>
+                  <TableHead>
+                    <TableRow>
+                      {['SKU / Identity', 'Input', 'Output', 'Cost (USD)'].map((col) => (
+                        <TableCell
+                          key={col}
+                          sx={{
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            letterSpacing: '0.06em',
+                            textTransform: 'uppercase',
+                            color: 'text.secondary',
+                            bgcolor: isDark ? '#141416' : 'background.paper',
+                            py: 1,
+                            px: 1.5,
+                          }}
+                        >
+                          {col}
+                        </TableCell>
+                      ))}
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Box>
+                  </TableHead>
+                  <TableBody>
+                    {breakdownRows.map((row) => (
+                      <TableRow key={row.id}>
+                        <TableCell sx={{ fontSize: '12px', py: 0.85, px: 1.5 }}>{row.identitySummary}</TableCell>
+                        <TableCell
+                          sx={{
+                            fontSize: '12px',
+                            fontFamily: fontFamilyMono,
+                            fontVariantNumeric: 'tabular-nums',
+                            py: 0.85,
+                            px: 1.5,
+                          }}
+                        >
+                          {row.inputTokens.toLocaleString()}
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            fontSize: '12px',
+                            fontFamily: fontFamilyMono,
+                            fontVariantNumeric: 'tabular-nums',
+                            py: 0.85,
+                            px: 1.5,
+                          }}
+                        >
+                          {row.outputTokens.toLocaleString()}
+                        </TableCell>
+                        <TableCell
+                          sx={{
+                            fontSize: '12px',
+                            fontFamily: fontFamilyMono,
+                            fontVariantNumeric: 'tabular-nums',
+                            py: 0.85,
+                            px: 1.5,
+                          }}
+                        >
+                          {formatUsd(row.costUsd)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Box>
+              <Pagination
+                totalItems={breakdownTotal}
+                page={page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                pageSizeOptions={BREAKDOWN_PAGE_SIZE_OPTIONS}
+                onPageSizeChange={(next) => {
+                  setPageSize(next)
+                  setPage(1)
+                }}
+                boundaryCount={2}
+              />
+            </>
           )}
         </AccordionDetails>
       </Accordion>

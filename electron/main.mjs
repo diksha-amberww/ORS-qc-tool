@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow } from 'electron'
 import { registerCredentialsIpc } from './credentialsIpc.mjs'
 import { registerQcLiveOutputIpc } from './qcLiveOutputIpc.mjs'
+import { closeDefaultQcLiveOutputDb } from './qcLiveOutputDb.mjs'
 import { registerErrorEngineIpc } from './errorEngineIpc.mjs'
 import { registerVendorSessionIpc } from './vendorSessionIpc.mjs'
 import { registerQcExportIpc } from './qcExportIpc.mjs'
@@ -204,6 +205,10 @@ app.whenReady().then(async () => {
       void createWindow()
     }
   })
+})
+
+app.on('before-quit', () => {
+  closeDefaultQcLiveOutputDb()
 })
 
 app.on('window-all-closed', () => {

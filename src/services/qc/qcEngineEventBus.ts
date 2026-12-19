@@ -1,5 +1,4 @@
 import type { QcProcessStatus } from '../../types/qc'
-import type { QcResult } from '../../types/qc'
 
 export type QcEngineEventName =
   | 'onBatchStart'
@@ -56,15 +55,15 @@ export function formatElapsedTime(startedAtMs: number | null, nowMs = Date.now()
   return `${s}s`
 }
 
-export function computePassRate(completed: readonly QcResult[]): number {
-  if (completed.length === 0) return 0
-  const pass = completed.filter((r) => r.verdict === 'PASS').length
-  return Math.round((pass / completed.length) * 100)
+export function computePassRateFromCounts(completedCount: number, passCount: number): number {
+  if (completedCount <= 0) return 0
+  return Math.round((passCount / completedCount) * 100)
 }
 
 export function buildQcEventPayload(args: {
   batchLabel: string | null
-  completed: readonly QcResult[]
+  completedCount: number
+  passCount: number
   total: number
   status: QcProcessStatus
   startedAt: number | null
@@ -72,9 +71,9 @@ export function buildQcEventPayload(args: {
 }): Omit<QcEngineEventPayload, 'event'> {
   return {
     batchLabel: args.batchLabel,
-    completed_count: args.completed.length,
+    completed_count: args.completedCount,
     total_count: args.total,
-    pass_rate: computePassRate(args.completed),
+    pass_rate: computePassRateFromCounts(args.completedCount, args.passCount),
     status: args.status,
     elapsed_time: formatElapsedTime(args.startedAt),
     error_message: args.error_message,

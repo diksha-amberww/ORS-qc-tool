@@ -76,3 +76,39 @@ test('Crescent sub-brand with symbols matches Amazon core brand', () => {
     assert.equal(result.reason, 'exact same name')
   }
 })
+
+test('1-keyword brand match passes when sharing a core brand keyword', () => {
+  for (const [vendor, amazon] of [
+    ['Bosch Power Tools', 'Bosch'],
+    ['Milwaukee® Tool', 'Milwaukee'],
+    ["MILWAUKEE'S Tool", 'Milwaukee'],
+    ['3M Safety', '3M'],
+    ['Stanley Black & Decker', 'Decker'],
+  ]) {
+    const result = compareBrandNames(vendor, amazon, [])
+    assert.equal(result.outcome, 'MATCH', `${vendor} vs ${amazon}`)
+  }
+})
+
+test('partial-keyword brand match passes for compound or affixed brands', () => {
+  for (const [vendor, amazon] of [
+    ['Irwin®', 'IRWINQUICK-GRIP'],
+    ['3M', '3MCompany'],
+    ['CRC', 'CRCIndustries'],
+  ]) {
+    const result = compareBrandNames(vendor, amazon, [])
+    assert.equal(result.outcome, 'MATCH', `${vendor} vs ${amazon}`)
+    assert.equal(result.reason, 'partial brand match')
+  }
+})
+
+test('generic stopwords alone do not cause false brand matches', () => {
+  for (const [vendor, amazon] of [
+    ['Milwaukee® Tool', 'Klein Tools'],
+    ['Bosch Power Tools', 'Ridgid Power Tools'],
+  ]) {
+    const result = compareBrandNames(vendor, amazon, [])
+    assert.equal(result.outcome, 'MISMATCH', `${vendor} vs ${amazon}`)
+    assert.equal(result.reason, 'different brand names')
+  }
+})

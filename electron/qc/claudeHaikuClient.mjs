@@ -1,6 +1,6 @@
 export const CLAUDE_HAIKU_MODEL = 'claude-haiku-5-5'
 export const CLAUDE_QC_TITLE_MAX_TOKENS = 512
-export const CLAUDE_QC_IMAGE_MAX_TOKENS = 1024
+export const CLAUDE_QC_IMAGE_MAX_TOKENS = 64
 export const CLAUDE_QC_SCORE_SCHEMA = {
   type: 'object',
   properties: {
@@ -8,6 +8,14 @@ export const CLAUDE_QC_SCORE_SCHEMA = {
     reason: { type: 'string' },
   },
   required: ['score', 'reason'],
+  additionalProperties: false,
+}
+export const CLAUDE_QC_IMAGE_SCORE_SCHEMA = {
+  type: 'object',
+  properties: {
+    score: { type: 'integer' },
+  },
+  required: ['score'],
   additionalProperties: false,
 }
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages'
@@ -18,12 +26,12 @@ Decide whether they refer to the same actual product, not just similar wording.
 Respond with JSON only: {"score": <integer 1-100>, "reason": "<short explanation>"}
 score 100 means clearly the same product; 1 means clearly different.`
 
-const IMAGE_PROMPT = `You compare two product photos (vendor catalog vs Amazon listing).
-Decide whether they show the same actual product.
-Respond with JSON only: {"score": <integer 1-100>, "reason": "<short explanation>"}
-score 100 means clearly the same product; 1 means clearly different.`
+const IMAGE_PROMPT = `Compare these two product photos (vendor catalog vs Amazon listing).
+Decide how likely they show the same actual product (ignoring angle, lighting, or multipack framing; placeholder/blank images score near 1).
+Respond with JSON only: {"score": <integer 1-100>}
+100 = clearly the same product; 1 = clearly different.`
 
-export function parseClaudeScoreJson(text) {
+export function parseClaudeScoreJson(text, { requireReason = true } = {}) {
   const raw = String(text ?? '').trim()
   const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
   const candidate = (fenced ? fenced[1] : raw).trim()
@@ -37,7 +45,7 @@ export function parseClaudeScoreJson(text) {
     if (!Number.isFinite(score)) return null
     return {
       score: Math.min(100, Math.max(1, score)),
-      reason: reason || 'Claude comparison',
+      reason: reason || (requireReason ? 'Claude comparison' : ''),
     }
   } catch {
     return null
@@ -68,7 +76,14 @@ async function defaultGetApiKey() {
   return typeof key === 'string' ? key.trim() : ''
 }
 
-async function postClaudeMessage(apiKey, content, maxTokens, fetchImpl) {
+async function postClaudeMessage(
+  apiKey,
+  content,
+  maxTokens,
+  fetchImpl,
+  schema = CLAUDE_QC_SCORE_SCHEMA,
+  requireReason = true,
+) {
   const res = await fetchImpl(ANTHROPIC_MESSAGES_URL, {
     method: 'POST',
     headers: {
@@ -81,7 +96,7 @@ async function postClaudeMessage(apiKey, content, maxTokens, fetchImpl) {
       max_tokens: maxTokens,
       thinking: { type: 'disabled' },
       output_config: {
-        format: { type: 'json_schema', schema: CLAUDE_QC_SCORE_SCHEMA },
+        format: { type: 'json_schema', schema },
       },
       messages: [{ role: 'user', content }],
     }),
@@ -107,7 +122,7 @@ async function postClaudeMessage(apiKey, content, maxTokens, fetchImpl) {
     return { ok: false, error: 'Claude refused the comparison', ...tokens }
   }
 
-  const parsed = parseClaudeScoreJson(contentText(json))
+  const parsed = parseClaudeScoreJson(contentText(json), { requireReason })
   if (!parsed) {
     const error =
       json?.stop_reason === 'max_tokens'
@@ -197,13 +212,14 @@ export async function compareImagesWithClaude(vendorImageUrl, amazonImageUrl, op
       ],
       CLAUDE_QC_IMAGE_MAX_TOKENS,
       fetchImpl,
+      CLAUDE_QC_IMAGE_SCORE_SCHEMA,
+      false,
     )
     if (!result.ok) {
       return { error: result.error, inputTokens: result.inputTokens, outputTokens: result.outputTokens }
     }
     return {
       score: result.score,
-      reason: result.reason,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
     }

@@ -243,3 +243,28 @@ test('image download failure still scores the title', async () => {
   assert.equal(result.inputTokens, 15)
   assert.equal(result.outputTokens, 4)
 })
+
+test('image score below threshold is strictly MISMATCH (NO) and omits reason when score-only', async () => {
+  const result = await compareListings(
+    listing({ brand: 'Bosch Power Tools', modelNumber: '48-00-5021' }),
+    amazon({ brand: 'Bosch', modelNumber: 'Milwaukee - 48-00-5021' }),
+    { part_sku: '495-48-00-5021' },
+    { titleSimilarityPercent: 15, imageSimilarityPercent: 60 },
+    [],
+    {
+      compareTitles: async () => ({ score: 42, reason: 'same pad', inputTokens: 10, outputTokens: 5 }),
+      compareImages: async () => ({ score: 55, inputTokens: 80, outputTokens: 6 }),
+    },
+  )
+  const brand = result.comparisons.find((field) => field.key === 'brand')
+  const model = result.comparisons.find((field) => field.key === 'model')
+  const title = result.comparisons.find((field) => field.key === 'title')
+  const image = result.comparisons.find((field) => field.key === 'image')
+  assert.equal(brand.outcome, 'MATCH')
+  assert.equal(model.outcome, 'MATCH')
+  assert.equal(title.outcome, 'MATCH')
+  assert.equal(image.outcome, 'MISMATCH')
+  assert.equal(image.score, 55)
+  assert.equal(image.reason, undefined)
+  assert.equal(result.verdict, 'FAIL')
+})

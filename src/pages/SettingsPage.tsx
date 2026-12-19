@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
   type SyntheticEvent,
@@ -191,29 +190,9 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
   value: number
   onChange: (value: number) => void
 }) {
-  const [dragValue, setDragValue] = useState<number | null>(null)
-  const draggingRef = useRef(false)
-  const displayValue = dragValue ?? value
-
-  useEffect(() => {
-    if (!draggingRef.current) {
-      setDragValue(null)
-    }
-  }, [value])
-
   const handleSliderChange = useCallback(
     (_: Event | SyntheticEvent, next: number | number[]) => {
-      draggingRef.current = true
-      setDragValue(clampSimilarityThresholdPercent(next as number, value))
-    },
-    [value],
-  )
-
-  const handleSliderChangeCommitted = useCallback(
-    (_: Event | SyntheticEvent, next: number | number[]) => {
-      draggingRef.current = false
       const nextValue = clampSimilarityThresholdPercent(next as number, value)
-      setDragValue(null)
       if (nextValue !== value) {
         onChange(nextValue)
       }
@@ -257,11 +236,11 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
             flexShrink: 0,
           }}
         >
-          {displayValue}%
+          {value}%
         </Typography>
       </Box>
       <Slider
-        value={displayValue}
+        value={value}
         min={QC_SIMILARITY_THRESHOLD_MIN}
         max={QC_SIMILARITY_THRESHOLD_MAX}
         step={1}
@@ -269,7 +248,6 @@ const QcThresholdSlider = memo(function QcThresholdSlider({
         aria-label={label}
         valueLabelDisplay="off"
         onChange={handleSliderChange}
-        onChangeCommitted={handleSliderChangeCommitted}
         sx={thresholdSliderSx}
       />
       <Typography sx={{ fontSize: '11px', color: 'text.secondary', lineHeight: 1.5, mt: 0.25 }}>

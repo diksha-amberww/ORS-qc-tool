@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useBatchDemo } from './BatchDemoContext'
 import { useBitrix24Settings } from './Bitrix24SettingsContext'
-import { useLogs } from './LogsContext'
+import { useLogActions } from './LogsContext'
 import { dispatchBitrix24Notification } from '../services/bitrix24/bitrix24NotificationService'
 import {
   buildQcEventPayload,
@@ -23,28 +23,27 @@ function shouldEmitProgress(
 
 export function Bitrix24NotificationBridge({ children }: { children: React.ReactNode }) {
   const { bitrix24 } = useBitrix24Settings()
-  const { appendLog } = useLogs()
-  const { completed, total, batchOrigin, status, startedAt, currentBatchLabel } = useBatchDemo()
+  const { appendLog } = useLogActions()
+  const { batchCompletedCount, batchCounts, total, status, startedAt, currentBatchLabel } =
+    useBatchDemo()
 
   const lastProgressRef = useRef(0)
   const halfwaySentRef = useRef(false)
   const prevStatusRef = useRef<QcProcessStatus>('idle')
   const periodicTimerRef = useRef<number | null>(null)
-  const completedRef = useRef(completed)
+  const completedCountRef = useRef(batchCompletedCount)
+  const passCountRef = useRef(batchCounts.pass)
   const totalRef = useRef(total)
-  const batchOriginRef = useRef(batchOrigin)
   const startedAtRef = useRef(startedAt)
   const batchLabelRef = useRef(currentBatchLabel)
-  completedRef.current = completed
-  totalRef.current = total
-  batchOriginRef.current = batchOrigin
-  startedAtRef.current = startedAt
-  batchLabelRef.current = currentBatchLabel
 
-  const batchSlice = useMemo(
-    () => completed.slice(batchOrigin),
-    [completed, batchOrigin],
-  )
+  useEffect(() => {
+    completedCountRef.current = batchCompletedCount
+    passCountRef.current = batchCounts.pass
+    totalRef.current = total
+    startedAtRef.current = startedAt
+    batchLabelRef.current = currentBatchLabel
+  }, [batchCompletedCount, batchCounts.pass, total, startedAt, currentBatchLabel])
 
   useEffect(() => {
     return subscribeQcEngineEvents((payload) => {
@@ -76,7 +75,8 @@ export function Bitrix24NotificationBridge({ children }: { children: React.React
 
     const base = buildQcEventPayload({
       batchLabel: currentBatchLabel,
-      completed: batchSlice,
+      completedCount: completedCountRef.current,
+      passCount: passCountRef.current,
       total,
       status,
       startedAt,
@@ -91,28 +91,30 @@ export function Bitrix24NotificationBridge({ children }: { children: React.React
     } else if (status === 'done' && prev === 'running') {
       emitQcEngineEvent('onBatchComplete', base)
     }
-  }, [status, batchSlice, total, startedAt, currentBatchLabel])
+  }, [status, total, startedAt, currentBatchLabel])
 
   useEffect(() => {
     if (status !== 'running') return
-    const count = batchSlice.length
-    if (!shouldEmitProgress(count, bitrix24.progressSkuInterval, lastProgressRef.current)) return
-    lastProgressRef.current = count
+    if (!shouldEmitProgress(batchCompletedCount, bitrix24.progressSkuInterval, lastProgressRef.current)) {
+      return
+    }
+    lastProgressRef.current = batchCompletedCount
     emitQcEngineEvent(
       'onProgress',
       buildQcEventPayload({
         batchLabel: currentBatchLabel,
-        completed: batchSlice,
+        completedCount: batchCompletedCount,
+        passCount: batchCounts.pass,
         total,
         status,
         startedAt,
       }),
     )
   }, [
-    batchSlice.length,
+    batchCompletedCount,
+    batchCounts.pass,
     status,
     bitrix24.progressSkuInterval,
-    batchSlice,
     total,
     startedAt,
     currentBatchLabel,
@@ -122,19 +124,20 @@ export function Bitrix24NotificationBridge({ children }: { children: React.React
     if (status !== 'running') return
     if (halfwaySentRef.current) return
     if (total <= 0) return
-    if (batchSlice.length < Math.ceil(total / 2)) return
+    if (batchCompletedCount < Math.ceil(total / 2)) return
     halfwaySentRef.current = true
     emitQcEngineEvent(
       'onHalfway',
       buildQcEventPayload({
         batchLabel: currentBatchLabel,
-        completed: batchSlice,
+        completedCount: batchCompletedCount,
+        passCount: batchCounts.pass,
         total,
         status,
         startedAt,
       }),
     )
-  }, [batchSlice.length, total, status, batchSlice, startedAt, currentBatchLabel])
+  }, [batchCompletedCount, batchCounts.pass, total, status, startedAt, currentBatchLabel])
 
   useEffect(() => {
     if (periodicTimerRef.current !== null) {
@@ -146,10 +149,10 @@ export function Bitrix24NotificationBridge({ children }: { children: React.React
     const minutes = bitrix24.periodicStatusMinutes
     const ms = minutes * 60 * 1000
     periodicTimerRef.current = window.setInterval(() => {
-      const origin = batchOriginRef.current
       const payload = buildQcEventPayload({
         batchLabel: batchLabelRef.current,
-        completed: completedRef.current.slice(origin),
+        completedCount: completedCountRef.current,
+        passCount: passCountRef.current,
         total: totalRef.current,
         status: 'running',
         startedAt: startedAtRef.current,
@@ -168,10 +171,6 @@ export function Bitrix24NotificationBridge({ children }: { children: React.React
     bitrix24.enabled,
     bitrix24.triggers.periodicStatus,
     bitrix24.periodicStatusMinutes,
-    completed,
-    total,
-    startedAt,
-    currentBatchLabel,
   ])
 
   return children

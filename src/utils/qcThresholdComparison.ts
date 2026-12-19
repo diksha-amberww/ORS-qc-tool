@@ -8,6 +8,8 @@ export type QcComparisonOptions = {
   brandCompanyTable?: readonly BrandAliasPair[]
   brandAliases?: readonly BrandAliasPair[]
   vendorTitle?: string
+  amazonTitle?: string
+  vendorBrand?: string
   amazonBrand?: string
   titleScore?: number
   imageScore?: number
@@ -15,14 +17,12 @@ export type QcComparisonOptions = {
 
 export type QcCompareOutcome = 'MATCH' | 'MISMATCH' | 'REVIEW'
 
-/** Map a 1–100 similarity score onto MATCH / REVIEW / MISMATCH using Settings thresholds. */
+/** Map a 1–100 similarity score onto MATCH / MISMATCH (or REVIEW if non-numeric) using Settings thresholds. */
 export function outcomeFromSimilarityScore(score: number, thresholdPercent: number): QcCompareOutcome {
   const n = Number(score)
   const threshold = Number(thresholdPercent)
   if (!Number.isFinite(n) || !Number.isFinite(threshold)) return 'REVIEW'
-  if (n >= threshold) return 'MATCH'
-  if (n >= Math.round(threshold * 0.65)) return 'REVIEW'
-  return 'MISMATCH'
+  return n >= threshold ? 'MATCH' : 'MISMATCH'
 }
 
 /** Fixed price tolerance in QC comparisons (not exposed in Settings). */
@@ -129,6 +129,10 @@ export function comparisonOutcomeForKey(
         targetValue,
         options?.vendorTitle,
         options?.amazonBrand,
+        {
+          amazonTitle: options?.amazonTitle,
+          vendorBrand: options?.vendorBrand,
+        },
       ).outcome
     case 'price': {
       const variance = priceVariancePercent(sourceValue, targetValue)
@@ -158,6 +162,8 @@ export function deriveVerdictFromComparisons(
   const compareOptions: QcComparisonOptions = {
     ...options,
     vendorTitle: options?.vendorTitle ?? titleField?.sourceValue,
+    amazonTitle: options?.amazonTitle ?? titleField?.targetValue,
+    vendorBrand: options?.vendorBrand ?? brandField?.sourceValue,
     amazonBrand: options?.amazonBrand ?? brandField?.targetValue,
     titleScore: options?.titleScore ?? titleField?.score,
     imageScore: options?.imageScore ?? imageField?.score,

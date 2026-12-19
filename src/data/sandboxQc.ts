@@ -293,6 +293,10 @@ export function buildSandboxQcResult(
         asinExtract.modelNumber,
         vendorExtract.title,
         asinExtract.brand,
+        {
+          amazonTitle: asinExtract.title,
+          vendorBrand: vendorExtract.brand,
+        },
       )
       return {
         key: 'model',

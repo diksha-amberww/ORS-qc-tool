@@ -4,6 +4,31 @@ import { outcomeFromSimilarityScore } from './similarityOutcome.mjs'
 
 const DEFAULT_PRICE_VARIANCE_PERCENT = 15
 
+function extractAmazonAltModels(amazonExtract) {
+  const attrs = amazonExtract?.rawAttributes
+  const out = []
+  const seen = new Set()
+  const add = (val) => {
+    if (typeof val !== 'string') return
+    const t = val.trim()
+    if (!t || seen.has(t)) return
+    seen.add(t)
+    out.push(t)
+  }
+  if (Array.isArray(attrs?.altModelNumbers)) {
+    for (const v of attrs.altModelNumbers) add(v)
+  }
+  const spAttrs = attrs?.spApi?.attributes
+  if (spAttrs && typeof spAttrs === 'object') {
+    for (const key of ['model_number', 'part_number', 'manufacturer_part_number', 'model_name']) {
+      const node = spAttrs[key]
+      if (Array.isArray(node) && node[0]?.value != null) add(String(node[0].value))
+      else if (typeof node === 'string') add(node)
+    }
+  }
+  return out
+}
+
 function normalizeLoose(value) {
   return String(value)
     .toLowerCase()
@@ -144,14 +169,18 @@ function pickRow(row, ...keys) {
   return ''
 }
 
-function claudeFieldFromResult(claudeResult, threshold, fallbackReason) {
+function claudeFieldFromResult(claudeResult, threshold, fallbackReason, { defaultReason } = {}) {
   const inputTokens = Number(claudeResult?.inputTokens) || 0
   const outputTokens = Number(claudeResult?.outputTokens) || 0
   if (claudeResult && typeof claudeResult.score === 'number' && !claudeResult.error) {
+    const reason =
+      typeof claudeResult.reason === 'string' && claudeResult.reason.trim()
+        ? claudeResult.reason.trim()
+        : defaultReason || undefined
     return {
       outcome: outcomeFromSimilarityScore(claudeResult.score, threshold),
       score: claudeResult.score,
-      reason: claudeResult.reason || 'Claude comparison',
+      ...(reason ? { reason } : {}),
       inputTokens,
       outputTokens,
     }
@@ -195,6 +224,9 @@ export async function compareListings(
   const extras = {
     vendorTitle: vendorExtract.title,
     amazonBrand: amazonExtract.brand,
+    amazonTitle: amazonExtract.title,
+    vendorBrand: vendorExtract.brand,
+    amazonAltModels: extractAmazonAltModels(amazonExtract),
   }
 
   const compareTitles = claudeCompare.compareTitles ?? defaultCompareTitles
@@ -206,6 +238,7 @@ export async function compareListings(
     amazonExtract.modelNumber,
     extras.vendorTitle,
     extras.amazonBrand,
+    extras,
   )
 
   const packSource = String(vendorExtract.packSize ?? '')
@@ -249,7 +282,7 @@ export async function compareListings(
       return
     }
     const parts = [
-      result?.score != null ? `score ${result.score}` : null,
+      result?.score != null ? `score ${result.score}%` : null,
       result?.reason,
       tokenDetail,
     ].filter(Boolean)
@@ -298,6 +331,7 @@ export async function compareListings(
     titleClaude,
     thresholds.titleSimilarityPercent,
     'Claude API unavailable',
+    { defaultReason: 'Claude comparison' },
   )
   const imageField = missingImage
     ? { outcome: 'MISMATCH', reason: 'missing image', inputTokens: 0, outputTokens: 0 }
@@ -310,7 +344,7 @@ export async function compareListings(
       sourceValue: titleSource,
       targetValue: titleTarget,
       outcome: titleField.outcome,
-      reason: titleField.reason,
+      ...(titleField.reason ? { reason: titleField.reason } : {}),
       ...(titleField.score != null ? { score: titleField.score } : {}),
     },
     {
@@ -349,7 +383,7 @@ export async function compareListings(
       sourceValue: imageSource,
       targetValue: imageTarget,
       outcome: imageField.outcome,
-      reason: imageField.reason,
+      ...(imageField.reason ? { reason: imageField.reason } : {}),
       ...(imageField.score != null ? { score: imageField.score } : {}),
     },
   ]

@@ -7,7 +7,7 @@ import {
   groupUiFields,
   resolveCredentialSections,
 } from '../config/credentialManifest'
-import { useLogs } from '../context/LogsContext'
+import { useLogActions } from '../context/LogsContext'
 import {
   fetchCredentialDisplayValues,
   fetchCredentialsStatus,
@@ -40,7 +40,7 @@ function mergeDisplayDrafts(display: Record<string, Record<string, string>>): Gr
 
 export function CredentialsPage() {
   const { showToast } = useToast()
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const [status, setStatus] = useState<CredentialsStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [drafts, setDrafts] = useState<GroupDrafts>(emptyDrafts)

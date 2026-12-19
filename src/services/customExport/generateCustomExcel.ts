@@ -33,7 +33,8 @@ function autoFitColumns(worksheet: ExcelJS.Worksheet, columnCount: number, rowCo
 export async function generateCustomExcelInProcess(
   request: CustomExcelExportRequest,
 ): Promise<CustomExcelExportResponse> {
-  const { results, filter, columnKeys, includeSummarySheet, summary } = request
+  const { filter, columnKeys, includeSummarySheet, summary } = request
+  const results = request.results ?? []
 
   if (results.length === 0) {
     return { ok: false, error: 'No QC results to export.' }

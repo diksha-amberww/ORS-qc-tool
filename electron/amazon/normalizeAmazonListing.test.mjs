@@ -91,3 +91,20 @@ test('exposes pack extraction metadata on rawAttributes', () => {
   assert.ok(String(extract.rawAttributes.packSizeMethods ?? '').length > 0)
   assert.ok(String(extract.rawAttributes.packSizeEngineVersion ?? '').includes('universal'))
 })
+
+test('collects distinct altModelNumbers from SP-API model and part_number attributes', () => {
+  const extract = normalizeAmazonListing(
+    'B0000224A2',
+    MARKETPLACE,
+    catalogJson({
+      itemName: 'Milwaukee 48-25-4621 Bit',
+      attributes: {
+        model_number: attr('GIDDS2-288401'),
+        part_number: attr('48-25-4621'),
+        model_name: attr('....'),
+      },
+    }),
+  )
+  assert.equal(extract.modelNumber, 'GIDDS2-288401')
+  assert.deepEqual(extract.rawAttributes.altModelNumbers, ['GIDDS2-288401', '48-25-4621'])
+})

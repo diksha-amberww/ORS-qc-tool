@@ -22,7 +22,15 @@ function tryMapHeader(cells: string[], fields: InputFieldDef[]): Record<string, 
 
   const mapping: Record<string, number> = {}
   for (const field of fields) {
-    const idx = indexByNorm.get(normalizeHeader(field.label))
+    const candidates = [field.label, ...(field.aliases ?? [])]
+    let idx: number | undefined
+    for (const candidate of candidates) {
+      const found = indexByNorm.get(normalizeHeader(candidate))
+      if (found !== undefined) {
+        idx = found
+        break
+      }
+    }
     if (idx === undefined) return null
     mapping[field.id] = idx
   }
@@ -189,11 +197,11 @@ export function buildPastePlaceholder(fields: InputFieldDef[]): string {
 
 export function buildSamplePaste(fields: InputFieldDef[]): string {
   const samples: Record<string, string[]> = {
-    part_sku: ['SKU-A1', 'SKU-B2', 'SKU-C3'],
-    asin: ['B08AB1CD2E', 'B08AB1CD2F', 'B08AB1CD30'],
+    part_sku: ['593-13904', '114-T123X', '114-T234X'],
+    asin: ['B0000222YL', 'B0000223FR', 'B0000223FW'],
     brand: ['Acme', 'Acme', 'Nova'],
     line: ['Pro', 'Lite', 'Pro'],
-    upc: ['012345678905', '012345678912', '012345678929'],
+    upc: ['039404111258', '000346303551', '000346307870'],
   }
   return [0, 1, 2]
     .map((i) => fields.map((f) => samples[f.id]?.[i] ?? `VAL${i + 1}`).join('\t'))

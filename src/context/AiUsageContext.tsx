@@ -10,10 +10,7 @@ import {
 import { type ClaudeUsageCall, tokenCostUsd } from '../utils/aiPricing'
 import { loadAiUsageTotals, saveAiUsageTotals } from '../utils/aiUsageStorage'
 
-type AiUsageContextValue = {
-  allTimeInputTokens: number
-  allTimeOutputTokens: number
-  allTimeCostUsd: number
+type AiUsageActionsValue = {
   recordUsage: (
     inputTokens: number,
     outputTokens: number,
@@ -22,7 +19,14 @@ type AiUsageContextValue = {
   resetAllTimeUsage: () => void
 }
 
+type AiUsageContextValue = AiUsageActionsValue & {
+  allTimeInputTokens: number
+  allTimeOutputTokens: number
+  allTimeCostUsd: number
+}
+
 const AiUsageContext = createContext<AiUsageContextValue | null>(null)
+const AiUsageActionsContext = createContext<AiUsageActionsValue | null>(null)
 
 export function AiUsageProvider({ children }: { children: ReactNode }) {
   const [totals, setTotals] = useState(loadAiUsageTotals)
@@ -50,6 +54,11 @@ export function AiUsageProvider({ children }: { children: ReactNode }) {
     setTotals({ inputTokens: 0, outputTokens: 0, costUsd: 0 })
   }, [])
 
+  const actionsValue = useMemo(
+    () => ({ recordUsage, resetAllTimeUsage }),
+    [recordUsage, resetAllTimeUsage],
+  )
+
   const value = useMemo(
     () => ({
       allTimeInputTokens: totals.inputTokens,
@@ -61,11 +70,21 @@ export function AiUsageProvider({ children }: { children: ReactNode }) {
     [totals, recordUsage, resetAllTimeUsage],
   )
 
-  return <AiUsageContext.Provider value={value}>{children}</AiUsageContext.Provider>
+  return (
+    <AiUsageActionsContext.Provider value={actionsValue}>
+      <AiUsageContext.Provider value={value}>{children}</AiUsageContext.Provider>
+    </AiUsageActionsContext.Provider>
+  )
 }
 
 export function useAiUsage() {
   const ctx = useContext(AiUsageContext)
   if (!ctx) throw new Error('useAiUsage must be used within AiUsageProvider')
+  return ctx
+}
+
+export function useAiUsageActions() {
+  const ctx = useContext(AiUsageActionsContext)
+  if (!ctx) throw new Error('useAiUsageActions must be used within AiUsageProvider')
   return ctx
 }

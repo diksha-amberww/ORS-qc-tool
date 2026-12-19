@@ -25,6 +25,7 @@ import { useToast } from '../components/toast'
 import { useLogs } from '../context/LogsContext'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { useAppTheme } from '../theme'
+import { isElectronDesktop } from '../utils/electronBridge'
 import { getLogCategoryTone } from '../utils/logCategoryStyles'
 import { fontFamilyMono } from '../theme/typography'
 import type { QcLogEntry } from '../types/log'
@@ -51,15 +52,13 @@ function formatTimestamp(at: number): string {
   }
 }
 
-const LOGS_HEADER_COLUMNS = ['Timestamp', 'Category', 'Message'] as const
-
 function formatLogEntryForCopy(entry: QcLogEntry): string {
   const ts = formatTimestamp(entry.at)
   const meta = [entry.batchLabel, entry.detail].filter(Boolean).join(' · ')
   if (meta) {
-    return `${ts}\t${entry.category}\t${entry.message}\t${meta}`
+    return `[${ts}] [${entry.category}] ${entry.message} — ${meta}`
   }
-  return `${ts}\t${entry.category}\t${entry.message}`
+  return `[${ts}] [${entry.category}] ${entry.message}`
 }
 
 function buildFilteredLogsClipboardText(entries: QcLogEntry[]): string {
@@ -84,7 +83,6 @@ const CategoryChip = memo(function CategoryChip({
       ? `0 0 0 1px ${tone.activeBorder}, 0 0 12px ${tone.activeBg}55`
       : `0 0 0 1px ${tone.activeBorder}33, 0 1px 2px rgba(24,24,27,0.12)`
 
-  /** Solid active look — used for selected AND hover/focus/active (no black flash). */
   const activeSx = {
     borderColor: `${tone.activeBorder} !important`,
     color: `${tone.activeText} !important`,
@@ -114,7 +112,6 @@ const CategoryChip = memo(function CategoryChip({
         boxShadow: selected ? glow : 'none',
         transition: 'background-color 80ms ease, border-color 80ms ease, color 80ms ease, box-shadow 80ms ease',
         '& .MuiChip-label': { px: 1 },
-        // Beat MUI clickable hover overlay that turns the chip black.
         '&&:hover, &&:focus, &&:active, &&.Mui-focusVisible, &&.MuiChip-clickable:hover, &&.MuiChip-clickable:focus, &&.MuiChip-clickable:active':
           activeSx,
         ...(selected ? { '&&': activeSx } : null),
@@ -123,126 +120,147 @@ const CategoryChip = memo(function CategoryChip({
   )
 })
 
-const LogRow = memo(function LogRow({ entry }: { entry: QcLogEntry }) {
-  const { mode } = useAppTheme()
-  const tone = getLogCategoryTone(String(entry.category), mode === 'dark')
+const TerminalLogLine = memo(function TerminalLogLine({
+  entry,
+  isDark,
+}: {
+  entry: QcLogEntry
+  isDark: boolean
+}) {
+  const tone = getLogCategoryTone(String(entry.category), isDark)
+  const meta = [entry.batchLabel, entry.detail].filter(Boolean).join(' · ')
+  const ts = formatTimestamp(entry.at)
+  const iso = new Date(entry.at).toISOString()
+
   return (
     <Box
-      component="li"
-      className="animate-fade-in"
+      component="div"
       sx={{
-        display: 'grid',
-        gridTemplateColumns: {
-          xs: '1fr',
-          sm: '158px 132px minmax(0, 1fr)',
-        },
-        gap: { xs: 0.5, sm: 1.25 },
-        alignItems: 'start',
-        px: 1.25,
-        py: 0.85,
-        borderBottom: '1px solid',
-        borderColor: 'divider',
+        px: 1.5,
+        py: '2px',
+        fontFamily: fontFamilyMono,
         fontSize: '12px',
-        listStyle: 'none',
+        lineHeight: 1.6,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        userSelect: 'text',
+        cursor: 'text',
+        '&:hover': {
+          bgcolor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(15, 23, 42, 0.04)',
+        },
       }}
     >
-      <Typography
-        component="time"
-        dateTime={new Date(entry.at).toISOString()}
-        sx={{
-          fontSize: '11px',
-          fontFamily: fontFamilyMono,
-          color: 'text.secondary',
-          whiteSpace: 'nowrap',
-          pt: 0.15,
-        }}
-        title={new Date(entry.at).toISOString()}
-      >
-        {formatTimestamp(entry.at)}
-      </Typography>
-      <Chip
-        size="small"
-        label={entry.category}
-        sx={{
-          height: 20,
-          maxWidth: '100%',
-          fontSize: '9.5px',
-          fontWeight: 700,
-          borderRadius: 0.5,
-          border: '1px solid',
-          borderColor: tone.border,
-          bgcolor: tone.bg,
-          color: tone.text,
-          justifySelf: { sm: 'start' },
-          '& .MuiChip-label': { px: 0.75, overflow: 'hidden', textOverflow: 'ellipsis' },
-        }}
-      />
-      <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: '12px', fontWeight: 600, lineHeight: 1.35, wordBreak: 'break-word' }}>
-          {entry.message}
-        </Typography>
-        {(entry.detail || entry.batchLabel) && (
-          <Typography
-            sx={{
-              mt: 0.25,
-              fontSize: '11px',
-              color: 'text.secondary',
-              fontFamily: fontFamilyMono,
-              wordBreak: 'break-word',
-            }}
-          >
-            {[entry.batchLabel, entry.detail].filter(Boolean).join(' · ')}
-          </Typography>
-        )}
+      <Box component="span" title={iso} sx={{ color: isDark ? '#71717a' : '#64748b' }}>
+        [{ts}]
+      </Box>{' '}
+      <Box component="span" sx={{ color: tone.text, fontWeight: 700 }}>
+        [{entry.category}]
+      </Box>{' '}
+      <Box component="span" sx={{ color: isDark ? '#e4e4e7' : '#18181b' }}>
+        {entry.message}
       </Box>
+      {meta && (
+        <>
+          <Box component="span" sx={{ color: isDark ? '#52525b' : '#94a3b8' }}>
+            {' — '}
+          </Box>
+          <Box component="span" sx={{ color: isDark ? '#a1a1aa' : '#52525b' }}>
+            {meta}
+          </Box>
+        </>
+      )}
     </Box>
   )
 })
 
+function hasElectronLogsBridge(): boolean {
+  return isElectronDesktop() && Boolean(window.electronAPI?.qcLogs)
+}
+
 export function LogsPage() {
-  const { logs, categories, clearLogs } = useLogs()
+  const { logs, categories, logsVersion, clearLogs } = useLogs()
   const { status } = useBatchDemo()
   const { showToast } = useToast()
   const { mode } = useAppTheme()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   /** `null` = ALL (no category filter). Single-select only. */
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [autoScroll, setAutoScroll] = useState(false)
   const [copySucceeded, setCopySucceeded] = useState(false)
-  const listRef = useRef<HTMLDivElement | null>(null)
-  const prevLenRef = useRef(logs.length)
-  const copyResetTimerRef = useRef<number | null>(null)
 
-  const categoryCounts = useMemo(() => {
+  const [dbPageItems, setDbPageItems] = useState<QcLogEntry[]>([])
+  const [dbTotalFiltered, setDbTotalFiltered] = useState(0)
+  const [dbTotalAll, setDbTotalAll] = useState(0)
+  const [dbCategoryCounts, setDbCategoryCounts] = useState<Record<string, number>>({})
+  const [dbCategories, setDbCategories] = useState<string[]>([])
+
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const prevTotalRef = useRef(0)
+  const copyResetTimerRef = useRef<number | null>(null)
+  const reqRef = useRef(0)
+  const isElectron = hasElectronLogsBridge()
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(search), 150)
+    return () => window.clearTimeout(id)
+  }, [search])
+
+  useEffect(() => {
+    if (!isElectron) return
+    const reqId = ++reqRef.current
+    void window.electronAPI!.qcLogs!
+      .getPage({
+        page,
+        pageSize,
+        category: selectedCategory,
+        search: debouncedSearch,
+      })
+      .then((res) => {
+        if (reqId !== reqRef.current) return
+        setDbPageItems(res.items)
+        setDbTotalFiltered(res.totalItems)
+        setDbTotalAll(res.totalAll)
+        setDbCategoryCounts(res.categoryCounts)
+        setDbCategories(res.categories)
+      })
+  }, [isElectron, page, pageSize, selectedCategory, debouncedSearch, logsVersion])
+
+  // Browser-only fallback calculations
+  const browserCategoryCounts = useMemo(() => {
+    if (isElectron) return new Map<string, number>()
     const map = new Map<string, number>()
     for (const entry of logs) {
       const key = String(entry.category)
       map.set(key, (map.get(key) ?? 0) + 1)
     }
     return map
-  }, [logs])
+  }, [isElectron, logs])
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
+  const browserFiltered = useMemo(() => {
+    if (isElectron) return []
+    const q = debouncedSearch.trim().toLowerCase()
     if (!q && !selectedCategory) return logs
-
     return logs.filter((entry) => {
       if (selectedCategory && String(entry.category) !== selectedCategory) return false
       if (!q) return true
       const hay = `${entry.category} ${entry.message} ${entry.detail ?? ''} ${entry.batchLabel ?? ''}`.toLowerCase()
       return hay.includes(q)
     })
-  }, [logs, search, selectedCategory])
+  }, [isElectron, logs, debouncedSearch, selectedCategory])
 
-  // Chronological (oldest → newest) for natural container auto-scroll.
-  const { start, end } = getPageItemRange(page, pageSize, filtered.length)
-  const visibleRows = filtered.slice(start, end)
+  const totalAll = isElectron ? dbTotalAll : logs.length
+  const totalFiltered = isElectron ? dbTotalFiltered : browserFiltered.length
+
+  const visibleRows = useMemo(() => {
+    if (isElectron) return dbPageItems
+    const { start, end } = getPageItemRange(page, pageSize, browserFiltered.length)
+    return browserFiltered.slice(start, end)
+  }, [isElectron, dbPageItems, browserFiltered, page, pageSize])
 
   const selectCategory = useCallback((category: string) => {
-    // Single-select: choosing another filter replaces the previous one.
-    // Clicking the active filter again returns to ALL.
     setSelectedCategory((prev) => (prev === category ? null : category))
     setPage(1)
   }, [])
@@ -251,7 +269,12 @@ export function LogsPage() {
     clearLogs()
     setPage(1)
     setSearch('')
+    setDebouncedSearch('')
     setSelectedCategory(null)
+    setDbPageItems([])
+    setDbTotalFiltered(0)
+    setDbTotalAll(0)
+    setDbCategoryCounts({})
     showToast('Logs cleared', 'info')
   }, [clearLogs, showToast])
 
@@ -264,11 +287,20 @@ export function LogsPage() {
   }, [])
 
   const handleCopyFiltered = useCallback(async () => {
-    if (filtered.length === 0) {
+    if (totalFiltered === 0) {
       showToast('No logs to copy for the current filter', 'info')
       return
     }
-    const text = buildFilteredLogsClipboardText(filtered)
+    let entriesToCopy = browserFiltered
+    if (isElectron) {
+      const res = await window.electronAPI!.qcLogs!.getFiltered({
+        category: selectedCategory,
+        search: debouncedSearch,
+        limit: 20000,
+      })
+      entriesToCopy = res.items
+    }
+    const text = buildFilteredLogsClipboardText(entriesToCopy)
     try {
       await navigator.clipboard.writeText(text)
       setCopySucceeded(true)
@@ -283,7 +315,7 @@ export function LogsPage() {
       setCopySucceeded(false)
       showToast('Could not copy logs to clipboard', 'error')
     }
-  }, [filtered, showToast])
+  }, [totalFiltered, browserFiltered, isElectron, selectedCategory, debouncedSearch, showToast])
 
   const scrollListToBottom = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -298,38 +330,39 @@ export function LogsPage() {
     setAutoScroll((prev) => {
       const next = !prev
       if (next) {
-        const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
+        const lastPage = Math.max(1, Math.ceil(totalFiltered / pageSize) || 1)
         setPage(lastPage)
         scrollListToBottom()
       }
       return next
     })
-  }, [filtered.length, pageSize, scrollListToBottom])
+  }, [totalFiltered, pageSize, scrollListToBottom])
 
-  // When auto-scroll is on and new logs arrive, jump to last page.
   useEffect(() => {
-    const grew = logs.length > prevLenRef.current
-    prevLenRef.current = logs.length
+    const grew = totalAll > prevTotalRef.current
+    prevTotalRef.current = totalAll
     if (!autoScroll || !grew) return
-    const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
+    const lastPage = Math.max(1, Math.ceil(totalFiltered / pageSize) || 1)
     setPage(lastPage)
-  }, [logs.length, filtered.length, autoScroll, pageSize])
+  }, [totalAll, totalFiltered, autoScroll, pageSize])
 
-  // Scroll the log container after the last page renders.
   useEffect(() => {
     if (!autoScroll) return
     scrollListToBottom()
-  }, [autoScroll, page, pageSize, filtered.length, logs.length, scrollListToBottom])
+  }, [autoScroll, page, pageSize, totalFiltered, totalAll, scrollListToBottom])
 
-  // Keep page in range when filters shrink the result set.
   useEffect(() => {
-    const maxPage = Math.max(1, Math.ceil(filtered.length / pageSize) || 1)
+    const maxPage = Math.max(1, Math.ceil(totalFiltered / pageSize) || 1)
     if (page > maxPage) setPage(maxPage)
-  }, [filtered.length, pageSize, page])
+  }, [totalFiltered, pageSize, page])
 
   const filterCategories = useMemo(() => {
-    return categories.filter((c) => (categoryCounts.get(c) ?? 0) > 0 || LOG_ALWAYS_SHOW.has(c))
-  }, [categories, categoryCounts])
+    if (isElectron) {
+      const source = dbCategories.length > 0 ? dbCategories : categories
+      return source.filter((c) => (dbCategoryCounts[c] ?? 0) > 0 || LOG_ALWAYS_SHOW.has(c))
+    }
+    return categories.filter((c) => (browserCategoryCounts.get(c) ?? 0) > 0 || LOG_ALWAYS_SHOW.has(c))
+  }, [isElectron, dbCategories, dbCategoryCounts, categories, browserCategoryCounts])
 
   return (
     <PageFrame
@@ -342,7 +375,7 @@ export function LogsPage() {
               <IconButton
                 size="small"
                 onClick={() => void handleCopyFiltered()}
-                disabled={filtered.length === 0}
+                disabled={totalFiltered === 0}
                 aria-label={copySucceeded ? 'Logs copied to clipboard' : 'Copy filtered logs'}
                 sx={{
                   width: 32,
@@ -383,7 +416,7 @@ export function LogsPage() {
             color="inherit"
             startIcon={<DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />}
             onClick={handleClear}
-            disabled={logs.length === 0}
+            disabled={totalAll === 0}
             sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}
           >
             Clear Logs
@@ -409,7 +442,7 @@ export function LogsPage() {
             }}
           />
           <Typography sx={{ fontSize: '11px', color: 'text.secondary', fontFamily: fontFamilyMono }}>
-            {filtered.length}/{logs.length}
+            {totalFiltered}/{totalAll}
             {status === 'running' ? ' · live' : ''}
           </Typography>
         </Box>
@@ -463,7 +496,11 @@ export function LogsPage() {
             <CategoryChip
               key={category}
               category={category}
-              count={categoryCounts.get(category) ?? 0}
+              count={
+                isElectron
+                  ? dbCategoryCounts[category] ?? 0
+                  : browserCategoryCounts.get(category) ?? 0
+              }
               selected={selectedCategory === category}
               onToggle={selectCategory}
             />
@@ -488,35 +525,55 @@ export function LogsPage() {
             aria-label="Auto-scroll log list"
             onClick={toggleAutoScroll}
             sx={{
-              display: { xs: 'flex', sm: 'none' },
+              display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              px: 1.25,
-              py: 0.75,
+              px: 1.5,
+              py: 0.7,
               borderBottom: '1px solid',
               borderColor: autoScroll ? 'success.main' : 'divider',
               bgcolor: autoScroll
                 ? mode === 'dark'
                   ? 'rgba(34, 197, 94, 0.12)'
                   : 'rgba(34, 197, 94, 0.14)'
-                : 'action.hover',
+                : mode === 'dark'
+                  ? '#111114'
+                  : '#f1f5f9',
               cursor: 'pointer',
+              userSelect: 'none',
+              transition: 'background-color 120ms ease, border-color 120ms ease',
             }}
           >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography
+                sx={{
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  fontFamily: fontFamilyMono,
+                  letterSpacing: '0.05em',
+                  color: autoScroll ? 'success.main' : 'text.secondary',
+                }}
+              >
+                &gt;_ TERMINAL
+              </Typography>
+              {status === 'running' && (
+                <Typography
+                  sx={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    fontFamily: fontFamilyMono,
+                    color: 'success.main',
+                  }}
+                >
+                  ● LIVE
+                </Typography>
+              )}
+            </Box>
             <Typography
               sx={{
                 fontSize: '10px',
                 fontWeight: 700,
-                letterSpacing: '0.04em',
-                color: autoScroll ? 'success.main' : 'text.secondary',
-              }}
-            >
-              LOG LIST HEADER
-            </Typography>
-            <Typography
-              sx={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontFamily: fontFamilyMono,
                 letterSpacing: '0.04em',
                 color: autoScroll ? 'success.main' : 'text.secondary',
               }}
@@ -524,67 +581,45 @@ export function LogsPage() {
               AUTO-SCROLL {autoScroll ? 'ON' : 'OFF'}
             </Typography>
           </Box>
-          <Box
-            role="switch"
-            aria-checked={autoScroll}
-            aria-label="Auto-scroll log list"
-            onClick={toggleAutoScroll}
-            sx={{
-              display: { xs: 'none', sm: 'grid' },
-              gridTemplateColumns: '158px 132px minmax(0, 1fr)',
-              gap: 1.25,
-              px: 1.25,
-              py: 0.75,
-              borderBottom: '1px solid',
-              borderColor: autoScroll ? 'success.main' : 'divider',
-              bgcolor: autoScroll
-                ? mode === 'dark'
-                  ? 'rgba(34, 197, 94, 0.12)'
-                  : 'rgba(34, 197, 94, 0.14)'
-                : 'action.hover',
-              cursor: 'pointer',
-              userSelect: 'none',
-              transition: 'background-color 120ms ease, border-color 120ms ease',
-            }}
-          >
-            {LOGS_HEADER_COLUMNS.map((h) => (
-              <Typography
-                key={h}
-                sx={{
-                  fontSize: '10px',
-                  fontWeight: 700,
-                  letterSpacing: '0.04em',
-                  color: autoScroll ? 'success.main' : 'text.secondary',
-                }}
-              >
-                {h === 'Message'
-                  ? `MESSAGE · AUTO-SCROLL ${autoScroll ? 'ON' : 'OFF'}`
-                  : h.toUpperCase()}
-              </Typography>
-            ))}
-          </Box>
 
           <Box
             ref={listRef}
-            sx={{ flex: 1, overflow: 'auto', minHeight: 0 }}
+            sx={{
+              flex: 1,
+              overflow: 'auto',
+              minHeight: 0,
+              py: 1,
+              bgcolor: mode === 'dark' ? '#09090b' : '#f8fafc',
+              userSelect: 'text',
+              cursor: 'text',
+              '& ::selection': {
+                bgcolor: mode === 'dark' ? 'rgba(59, 130, 246, 0.35)' : 'rgba(37, 99, 235, 0.22)',
+              },
+            }}
           >
-            {filtered.length === 0 ? (
-              <Typography sx={{ fontSize: '12px', color: 'text.secondary', p: 3 }}>
-                {logs.length === 0
-                  ? 'No log entries yet. Start QC from Live Output to stream tool events here.'
-                  : 'No logs match the current search or category filters.'}
+            {totalFiltered === 0 ? (
+              <Typography
+                sx={{
+                  fontSize: '12px',
+                  fontFamily: fontFamilyMono,
+                  color: 'text.secondary',
+                  px: 1.5,
+                  py: 1,
+                }}
+              >
+                {totalAll === 0
+                  ? '// No log entries yet. Start QC from Live Output to stream tool events here.'
+                  : '// No logs match the current search or category filters.'}
               </Typography>
             ) : (
-              <Box component="ul" sx={{ m: 0, p: 0 }}>
-                {visibleRows.map((entry) => (
-                  <LogRow key={entry.id} entry={entry} />
-                ))}
-              </Box>
+              visibleRows.map((entry) => (
+                <TerminalLogLine key={entry.id} entry={entry} isDark={mode === 'dark'} />
+              ))
             )}
           </Box>
 
           <Pagination
-            totalItems={filtered.length}
+            totalItems={totalFiltered}
             page={page}
             pageSize={pageSize}
             onPageChange={setPage}

@@ -1,5 +1,5 @@
 import type { QcCompareOutcome } from '../utils/qcThresholdComparison'
-import type { QcIdentityField, QcVerdict } from './qc'
+import type { LiveOutputRowSummary, LiveOutputStats, QcIdentityField, QcVerdict } from './qc'
 
 export type ListingRawAttributes = Record<string, string | number | boolean | null>
 
@@ -60,6 +60,7 @@ export type ListingQcPayload = {
 
 export type QcProcessRowSuccess = {
   ok: true
+  persisted?: false
   result: ListingQcPayload
 }
 
@@ -72,4 +73,18 @@ export type QcProcessRowFailure = {
   vendorExtract?: VendorListingExtract | null
 }
 
-export type QcProcessRowResponse = QcProcessRowSuccess | QcProcessRowFailure
+export type QcProcessRowPersistedSuccess = {
+  ok: true
+  persisted: true
+  summary: LiveOutputRowSummary
+  stats: LiveOutputStats
+  brandPair: { sourceValue: string; targetValue: string } | null
+  inputTokens: number
+  outputTokens: number
+  usageCalls?: ClaudeUsageCall[]
+}
+
+export type QcProcessRowResponse =
+  | QcProcessRowSuccess
+  | QcProcessRowPersistedSuccess
+  | QcProcessRowFailure

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -35,17 +36,26 @@ const BrandAliasContext = createContext<BrandAliasContextValue | null>(null)
 
 export function BrandAliasProvider({ children }: { children: ReactNode }) {
   const [aliases, setAliases] = useState<BrandAlias[]>(loadBrandAliases)
+  const hydratedRef = useRef(!window.electronAPI?.brandAliases?.get)
 
   useEffect(() => {
     const bridge = window.electronAPI?.brandAliases
-    if (!bridge?.get) return
+    if (!bridge?.get) {
+      hydratedRef.current = true
+      return
+    }
     let cancelled = false
-    void bridge.get().then((result) => {
-      if (cancelled || !result?.ok || !Array.isArray(result.pairs) || result.pairs.length === 0) {
-        return
-      }
-      setAliases((prev) => (prev.length > 0 ? prev : normalizeBrandAliases(result.pairs)))
-    })
+    void bridge
+      .get()
+      .then((result) => {
+        if (cancelled) return
+        if (result?.ok && Array.isArray(result.pairs) && result.pairs.length > 0) {
+          setAliases((prev) => (prev.length > 0 ? prev : normalizeBrandAliases(result.pairs)))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) hydratedRef.current = true
+      })
     return () => {
       cancelled = true
     }
@@ -53,12 +63,15 @@ export function BrandAliasProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     saveBrandAliases(aliases)
+    if (!hydratedRef.current) return
     const bridge = window.electronAPI?.brandAliases
-    if (bridge?.save && aliases.length > 0) {
-      void bridge.save(aliases.map((row) => ({
-        vendorBrand: row.vendorBrand,
-        amazonBrand: row.amazonBrand,
-      })))
+    if (bridge?.save) {
+      void bridge.save(
+        aliases.map((row) => ({
+          vendorBrand: row.vendorBrand,
+          amazonBrand: row.amazonBrand,
+        })),
+      )
     }
   }, [aliases])
 

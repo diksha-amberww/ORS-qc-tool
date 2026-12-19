@@ -1,12 +1,14 @@
 import type { CustomExportConfig } from '../types/customExport'
 import type { ExportVerdictFilter } from './qcExport'
 import {
+  buildExportCatalogFromSchema,
   defaultOptionalEnabled,
   defaultOptionalOrder,
   discoverExportCatalog,
   resolveExportColumnKeys,
+  type ExportColumnDef,
 } from './qcExportColumns'
-import type { QcResult } from '../types/qc'
+import type { LiveOutputDiscoveredSchema, QcResult } from '../types/qc'
 
 const DRAFT_KEY = 'grand_qc_custom_export_draft'
 const LOCKED_KEY = 'grand_qc_custom_export_locked_snapshot'
@@ -83,8 +85,10 @@ export function clearExportLockSnapshot() {
   localStorage.removeItem(LOCKED_KEY)
 }
 
-export function mergeDraftWithCatalog(draft: CustomExportDraft, results: QcResult[]): CustomExportDraft {
-  const { optional } = discoverExportCatalog(results)
+export function mergeDraftWithOptional(
+  draft: CustomExportDraft,
+  optional: ExportColumnDef[],
+): CustomExportDraft {
   const catalogKeys = optional.map((c) => c.key)
   const order = mergeOptionalOrder(catalogKeys, draft.optionalOrder)
   const enabled = { ...defaultOptionalEnabled(optional), ...draft.optionalEnabled }
@@ -101,6 +105,19 @@ export function mergeDraftWithCatalog(draft: CustomExportDraft, results: QcResul
   }
 }
 
+export function mergeDraftWithCatalog(draft: CustomExportDraft, results: QcResult[]): CustomExportDraft {
+  const { optional } = discoverExportCatalog(results)
+  return mergeDraftWithOptional(draft, optional)
+}
+
+export function mergeDraftWithSchema(
+  draft: CustomExportDraft,
+  schema: LiveOutputDiscoveredSchema,
+): CustomExportDraft {
+  const { optional } = buildExportCatalogFromSchema(schema)
+  return mergeDraftWithOptional(draft, optional)
+}
+
 function mergeOptionalOrder(catalogKeys: string[], previous: string[]): string[] {
   const kept = previous.filter((k) => catalogKeys.includes(k))
   const added = catalogKeys.filter((k) => !kept.includes(k))
@@ -109,5 +126,13 @@ function mergeOptionalOrder(catalogKeys: string[], previous: string[]): string[]
 
 export function draftToColumnKeys(draft: CustomExportDraft, results: QcResult[]): string[] {
   const { mandatory } = discoverExportCatalog(results)
+  return resolveExportColumnKeys(mandatory, draft.optionalOrder, draft.optionalEnabled)
+}
+
+export function draftToColumnKeysFromSchema(
+  draft: CustomExportDraft,
+  schema: LiveOutputDiscoveredSchema,
+): string[] {
+  const { mandatory } = buildExportCatalogFromSchema(schema)
   return resolveExportColumnKeys(mandatory, draft.optionalOrder, draft.optionalEnabled)
 }

@@ -39,6 +39,12 @@ export function normalizeAmazonListing(asin, marketplaceId, catalogJson) {
 
   const attributes = root.attributes && typeof root.attributes === 'object' ? root.attributes : {}
   const modelNumber = pickAttribute(attributes, ['model_number', 'part_number', 'manufacturer_part_number'])
+  const altModelNumbers = collectAttributeValues(attributes, [
+    'model_number',
+    'part_number',
+    'manufacturer_part_number',
+    'model_name',
+  ])
   const packAnalysis = extractPackSizeFromCatalog({ asin, title, brand, attributes })
   const packSize = packAnalysis.packSize
   const priceUsd = pickPriceUsd(attributes, summary)
@@ -58,6 +64,7 @@ export function normalizeAmazonListing(asin, marketplaceId, catalogJson) {
       marketplaceId,
       listingStatus: pickString(summary.status) || 'Unknown',
       priceUsd,
+      altModelNumbers,
       packSizeConfidence: packAnalysis.confidence,
       packSizeMethods: packAnalysis.methods,
       packSizeEngineVersion: packAnalysis.engineVersion,
@@ -132,6 +139,26 @@ function pickIdentifier(list, type) {
   if (!Array.isArray(list)) return ''
   const found = list.find((entry) => entry?.identifierType === type)
   return pickString(found?.identifier)
+}
+
+function isPlaceholderModelValue(value) {
+  const cleaned = String(value ?? '').trim().toLowerCase()
+  if (!cleaned) return true
+  if (cleaned === '—' || cleaned === '---' || cleaned === 'n/a' || cleaned === 'na') return true
+  return !/[a-z0-9]/i.test(cleaned)
+}
+
+function collectAttributeValues(attributes, keys) {
+  const out = []
+  const seen = new Set()
+  for (const key of keys) {
+    const val = pickAttribute(attributes, [key])
+    if (isPlaceholderModelValue(val)) continue
+    if (seen.has(val)) continue
+    seen.add(val)
+    out.push(val)
+  }
+  return out
 }
 
 export function pickAttribute(attributes, keys) {

@@ -80,7 +80,7 @@ function fieldOutcomeLabel(outcome) {
 
 function withScoreAndReason(base, field) {
   const parts = [base]
-  if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+  if (typeof field.score === 'number') parts.push(`Score: ${field.score}%`)
   const outcome = fieldOutcomeLabel(field.outcome)
   if (outcome) parts.push(outcome)
   if (field.reason) parts.push(field.reason)
@@ -239,7 +239,7 @@ export function getExportCellValue(result, columnKey) {
         ? 'No image data'
         : fieldOutcomeLabel(field.outcome) || '—',
     ]
-    if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+    if (typeof field.score === 'number') parts.push(`Score: ${field.score}%`)
     if (field.reason) parts.push(field.reason)
     return parts.join(' · ')
   }
@@ -268,8 +268,15 @@ export function getExportCellValue(result, columnKey) {
     const errorField = comparisonField(result, 'error')
     if (errorField?.targetValue) return errorField.targetValue
     if (result.verdict !== 'FAIL' && result.verdict !== 'MANUAL_REVIEW') return '—'
-    const mismatches = (result.comparisons ?? [])
-      .filter((c) => c.key !== 'error')
+    const nonError = (result.comparisons ?? []).filter((c) => c.key !== 'error')
+    const mismatches = nonError.filter((c) => c.outcome === 'MISMATCH').map((c) => c.label)
+    if (mismatches.length) return mismatches.join(', ')
+    if (result.verdict === 'MANUAL_REVIEW') {
+      const reviews = nonError.filter((c) => c.outcome === 'REVIEW').map((c) => c.label)
+      if (reviews.length) return reviews.join(', ')
+    }
+    const legacyDiffs = nonError
+      .filter((c) => !c.outcome)
       .filter((c) => {
         const s = (c.sourceValue ?? '').trim().toLowerCase()
         const t = (c.targetValue ?? '').trim().toLowerCase()
@@ -277,7 +284,7 @@ export function getExportCellValue(result, columnKey) {
         return s !== t
       })
       .map((c) => c.label)
-    if (mismatches.length) return mismatches.join(', ')
+    if (legacyDiffs.length) return legacyDiffs.join(', ')
     return result.verdict === 'FAIL' ? 'Verdict FAIL' : 'Manual review'
   }
   if (columnKey === 'meta:timestamp') {

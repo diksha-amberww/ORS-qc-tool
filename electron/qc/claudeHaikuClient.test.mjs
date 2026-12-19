@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   CLAUDE_HAIKU_MODEL,
   CLAUDE_QC_IMAGE_MAX_TOKENS,
+  CLAUDE_QC_IMAGE_SCORE_SCHEMA,
   CLAUDE_QC_SCORE_SCHEMA,
   CLAUDE_QC_TITLE_MAX_TOKENS,
   compareImagesWithClaude,
@@ -71,7 +72,7 @@ test('missing API key does not call Anthropic', async () => {
   assert.equal(result.outputTokens, 0)
 })
 
-test('image compare uses resized payloads and usage from Anthropic', async () => {
+test('image compare uses score-only schema and resized payloads', async () => {
   const result = await compareImagesWithClaude('https://vendor/a.jpg', 'https://amazon/b.jpg', {
     getApiKey: async () => 'sk-test',
     loadImage: async (url) => ({ mediaType: 'image/jpeg', data: `b64-${url}` }),
@@ -80,24 +81,32 @@ test('image compare uses resized payloads and usage from Anthropic', async () =>
       assert.equal(body.max_tokens, CLAUDE_QC_IMAGE_MAX_TOKENS)
       assert.deepEqual(body.thinking, { type: 'disabled' })
       assert.deepEqual(body.output_config, {
-        format: { type: 'json_schema', schema: CLAUDE_QC_SCORE_SCHEMA },
+        format: { type: 'json_schema', schema: CLAUDE_QC_IMAGE_SCORE_SCHEMA },
       })
       const images = body.messages[0].content.filter((part) => part.type === 'image')
       assert.equal(images.length, 2)
-      return claudeResponse({ score: 40, reason: 'different product', input: 1200, output: 9 })
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [{ type: 'text', text: '{"score": 40}' }],
+          usage: { input_tokens: 1200, output_tokens: 6 },
+        }),
+      }
     },
   })
   assert.equal(result.score, 40)
+  assert.equal(result.reason, undefined)
   assert.equal(result.inputTokens, 1200)
-  assert.equal(result.outputTokens, 9)
+  assert.equal(result.outputTokens, 6)
 })
 
 test('title QC requests use 512 max output tokens', () => {
   assert.equal(CLAUDE_QC_TITLE_MAX_TOKENS, 512)
 })
 
-test('image QC requests use 1024 max output tokens', () => {
-  assert.equal(CLAUDE_QC_IMAGE_MAX_TOKENS, 1024)
+test('image QC requests use 64 max output tokens', () => {
+  assert.equal(CLAUDE_QC_IMAGE_MAX_TOKENS, 64)
 })
 
 test('parses JSON from a Haiku 5.5 reply that also contains a thinking block', async () => {

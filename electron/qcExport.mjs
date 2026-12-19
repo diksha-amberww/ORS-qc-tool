@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import ExcelJS from 'exceljs'
 import { buildOrsNascoExportValues, ORS_NASCO_EXPORT_HEADERS } from './export/orsNascoExport.mjs'
 
@@ -133,4 +134,103 @@ export async function runQcExportPipeline(request) {
     format,
     scope,
   }
+}
+
+/**
+ * Stream-write CSV rows directly to disk with backpressure handling.
+ * @param {string} filePath
+ * @param {Iterable<unknown[]>} chunkIterable
+ * @returns {Promise<number>} total rows written
+ */
+export async function streamExportCsvToFile(filePath, chunkIterable) {
+  const stream = fs.createWriteStream(filePath, { encoding: 'utf8' })
+  let streamError = null
+  const onError = (err) => {
+    streamError = err
+  }
+  stream.on('error', onError)
+
+  const writeChunk = (text) =>
+    new Promise((resolve, reject) => {
+      if (streamError) {
+        reject(streamError)
+        return
+      }
+      const ok = stream.write(text, (err) => {
+        if (err) reject(err)
+      })
+      if (ok) {
+        resolve()
+      } else {
+        const onDrain = () => {
+          stream.off('error', onWriteErr)
+          resolve()
+        }
+        const onWriteErr = (err) => {
+          stream.off('drain', onDrain)
+          reject(err)
+        }
+        stream.once('drain', onDrain)
+        stream.once('error', onWriteErr)
+      }
+    })
+
+  let rowCount = 0
+  try {
+    await writeChunk(`${CSV_HEADER}\n`)
+    for (const chunk of chunkIterable) {
+      if (!chunk.length) continue
+      const lines = new Array(chunk.length)
+      for (let i = 0; i < chunk.length; i++) {
+        lines[i] = rowToCsvLine(chunk[i])
+      }
+      rowCount += chunk.length
+      await writeChunk(`${lines.join('\n')}\n`)
+    }
+    await new Promise((resolve, reject) => {
+      stream.end((err) => (err ? reject(err) : resolve()))
+    })
+    return rowCount
+  } catch (err) {
+    stream.destroy()
+    throw err
+  } finally {
+    stream.off('error', onError)
+  }
+}
+
+/**
+ * Stream-write XLSX rows directly to disk via ExcelJS WorkbookWriter.
+ * @param {string} filePath
+ * @param {Iterable<unknown[]>} chunkIterable
+ * @returns {Promise<number>} total rows written
+ */
+export async function streamExportXlsxToFile(filePath, chunkIterable) {
+  const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+    filename: filePath,
+    useStyles: true,
+    useSharedStrings: false,
+  })
+  const sheet = workbook.addWorksheet('QC Export', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  })
+
+  const headerRow = sheet.addRow([...ORS_NASCO_EXPORT_HEADERS])
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true }
+  })
+  headerRow.commit()
+
+  let rowCount = 0
+  for (const chunk of chunkIterable) {
+    for (const result of chunk) {
+      const row = sheet.addRow(buildOrsNascoExportValues(result))
+      row.commit()
+      rowCount += 1
+    }
+  }
+
+  await sheet.commit()
+  await workbook.commit()
+  return rowCount
 }

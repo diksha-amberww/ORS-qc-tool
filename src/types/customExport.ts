@@ -27,7 +27,8 @@ export type CustomExportSummary = {
 }
 
 export type CustomExcelExportRequest = {
-  results: QcResult[]
+  /** Optional in Electron mode (Main streams directly from SQLite). */
+  results?: QcResult[]
   filter: ExportVerdictFilter
   columnKeys: string[]
   includeSummarySheet: boolean

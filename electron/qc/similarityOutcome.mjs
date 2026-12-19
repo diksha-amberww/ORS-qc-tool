@@ -1,9 +1,7 @@
-/** Map a 1–100 similarity score onto MATCH / REVIEW / MISMATCH using Settings thresholds. */
+/** Map a 1–100 similarity score onto MATCH / MISMATCH (or REVIEW if non-numeric) using Settings thresholds. */
 export function outcomeFromSimilarityScore(score, thresholdPercent) {
   const n = Number(score)
   const threshold = Number(thresholdPercent)
   if (!Number.isFinite(n) || !Number.isFinite(threshold)) return 'REVIEW'
-  if (n >= threshold) return 'MATCH'
-  if (n >= Math.round(threshold * 0.65)) return 'REVIEW'
-  return 'MISMATCH'
+  return n >= threshold ? 'MATCH' : 'MISMATCH'
 }

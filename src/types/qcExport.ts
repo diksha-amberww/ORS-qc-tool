@@ -9,8 +9,8 @@ export type QcExportRequest = {
   scope: QcExportScope
   format: QcExportFormat
   filter: ExportVerdictFilter
-  /** All completed QC rows for this batch (backend applies verdict filter). */
-  results: QcResult[]
+  /** Optional in Electron mode (Main streams directly from SQLite). */
+  results?: QcResult[]
   /** Batch size from upload — required when scope is `full`. */
   batchTotal: number
   vendorDisplayName?: string

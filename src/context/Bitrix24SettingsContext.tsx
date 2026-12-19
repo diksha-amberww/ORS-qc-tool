@@ -14,7 +14,7 @@ import {
   normalizeBitrix24Settings,
   saveBitrix24Settings,
 } from '../utils/bitrix24SettingsStorage'
-import { useLogs } from './LogsContext'
+import { useLogActions } from './LogsContext'
 
 type Bitrix24SettingsContextValue = {
   bitrix24: Bitrix24Settings
@@ -25,7 +25,7 @@ type Bitrix24SettingsContextValue = {
 const Bitrix24SettingsContext = createContext<Bitrix24SettingsContextValue | null>(null)
 
 export function Bitrix24SettingsProvider({ children }: { children: ReactNode }) {
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const [bitrix24, setBitrix24] = useState<Bitrix24Settings>(() => loadBitrix24Settings())
 
   useEffect(() => {

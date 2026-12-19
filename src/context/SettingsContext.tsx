@@ -10,7 +10,7 @@ import {
 import { DEFAULT_APP_SETTINGS, type AppSettings } from '../types/settings'
 import { loadAppSettings, saveAppSettings } from '../utils/settingsStorage'
 import { logSettingUpdated, logSettingsReset } from '../services/settingsLogging'
-import { useLogs } from './LogsContext'
+import { useLogActions } from './LogsContext'
 
 type SettingsContextValue = {
   settings: AppSettings
@@ -35,7 +35,7 @@ function describeSettingChange(
 }
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings)
 
   useEffect(() => {

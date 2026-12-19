@@ -27,15 +27,11 @@ import {
 } from '@mui/material'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import { PageFrame } from '../components/layout/PageFrame'
-import { InputFieldChipSelect } from '../components/input/InputFieldChipSelect'
 import { Pagination, getPageItemRange, DEFAULT_PAGE_SIZE_OPTIONS } from '../components/pagination'
 import { useToast } from '../components/toast'
-import { useAppTheme } from '../theme'
 import {
-  AVAILABLE_INPUT_FIELDS,
+  UPLOAD_FIELD_IDS,
   fieldsFromIds,
-  loadSavedFieldIds,
-  saveFieldIds,
   type InputFieldDef,
 } from '../data/inputFields'
 import {
@@ -44,7 +40,7 @@ import {
   type InputRow,
 } from '../utils/inputParse'
 import { clearQcUpload, validateUpload, startQcBatch } from '../services/qcApi'
-import { useBatchDemo } from '../context/BatchDemoContext'
+import { useBatchActions } from '../context/BatchDemoContext'
 import { QC_UPLOAD_MAX_BYTES } from '../services/qc/qcUploadValidation'
 import { QC_VALIDATE_PREVIEW_ROWS } from '../types/qcUpload'
 import type { StartQcPayload } from '../context/BatchDemoContext'
@@ -200,83 +196,8 @@ const PasteDataInput = memo(function PasteDataInput({
   )
 })
 
-const InputFieldsPanel = memo(function InputFieldsPanel({
-  draftIdSet,
-  draftDirty,
-  onToggle,
-  onSave,
-}: {
-  draftIdSet: ReadonlySet<string>
-  draftDirty: boolean
-  onToggle: (id: string) => void
-  onSave: () => void
-}) {
-  const { mode } = useAppTheme()
-  const isDark = mode === 'dark'
-
-  return (
-    <Paper
-      sx={{
-        p: 2.25,
-        borderRadius: 2,
-        border: '1px solid',
-        borderColor: isDark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)',
-        bgcolor: isDark ? '#141416' : '#ffffff',
-      }}
-    >
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: { xs: 'flex-start', sm: 'center' },
-          justifyContent: 'space-between',
-          gap: 1.5,
-          flexWrap: 'wrap',
-          mb: 1.75,
-        }}
-      >
-        <Box>
-          <Typography sx={{ fontSize: '14px', fontWeight: 650, letterSpacing: '-0.01em' }}>
-            Input fields
-          </Typography>
-          <Typography sx={{ fontSize: '12px', color: 'text.secondary', mt: 0.35 }}>
-            Select required columns for this vendor QC tool, then save.
-          </Typography>
-        </Box>
-        <Button
-          variant="contained"
-          onClick={onSave}
-          disabled={draftIdSet.size === 0 || !draftDirty}
-          sx={{
-            height: 34,
-            px: 2,
-            fontSize: '12.5px',
-            fontWeight: 600,
-            textTransform: 'none',
-            borderRadius: 1.75,
-            boxShadow: 'none',
-          }}
-        >
-          Save
-        </Button>
-      </Box>
-      <Box
-        sx={{
-          p: 1.5,
-          borderRadius: 2,
-          border: '1px solid',
-          borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)',
-          bgcolor: isDark ? 'rgba(0,0,0,0.18)' : 'rgba(15,23,42,0.025)',
-        }}
-      >
-        <InputFieldChipSelect
-          fields={AVAILABLE_INPUT_FIELDS}
-          selectedIds={draftIdSet}
-          onToggle={onToggle}
-        />
-      </Box>
-    </Paper>
-  )
-})
+const FIXED_UPLOAD_IDS = [...UPLOAD_FIELD_IDS]
+const FIXED_UPLOAD_FIELDS = fieldsFromIds(FIXED_UPLOAD_IDS)
 
 const ValidationErrors = memo(function ValidationErrors({ errors }: { errors: string[] }) {
   const visible = errors.slice(0, ERROR_DISPLAY_LIMIT)
@@ -382,16 +303,9 @@ type UploadPageProps = {
 }
 
 export function UploadPage({ onStartQc }: UploadPageProps) {
-  const [draftIds, setDraftIds] = useState<string[]>(() => loadSavedFieldIds())
-  const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedFieldIds())
-  const savedFields = useMemo(() => fieldsFromIds(savedIds), [savedIds])
-
   const [mode, setMode] = useState<'paste' | 'file'>('paste')
-  const initialPaste = useMemo(
-    () => buildSamplePaste(fieldsFromIds(loadSavedFieldIds())),
-    [],
-  )
-  /** Seed for intentional remounts (Save fields only). Never used as live paste state. */
+  const initialPaste = useMemo(() => buildSamplePaste(FIXED_UPLOAD_FIELDS), [])
+  /** Seed for intentional remounts (Reset / Clean). Never used as live paste state. */
   const [pasteDefault, setPasteDefault] = useState(initialPaste)
   const [pasteResetKey, setPasteResetKey] = useState(0)
   const pasteInputRef = useRef<HTMLTextAreaElement | null>(null)
@@ -399,7 +313,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   /**
    * Complete pasted / typed input, preserved exactly. Survives mode switches,
    * validation, pagination, and re-renders. Only overwritten when the user edits
-   * the textarea or clicks Save (sample reset).
+   * the textarea or clicks Reset/Clean.
    */
   const pasteTextRef = useRef(initialPaste)
   /** File contents kept off the hot paste path; updated only when a file is chosen. */
@@ -415,23 +329,18 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   const [isStartingQc, setIsStartingQc] = useState(false)
   const validateGenRef = useRef(0)
   const { showToast } = useToast()
-  const { reset: resetBatchWorkspace } = useBatchDemo()
+  const { reset: resetBatchWorkspace } = useBatchActions()
   const { active: cleanButtonActive, pulse: pulseCleanButton } = useCleanButtonFlash()
   const cleanButtonSx = useMemo(
     () => cleanActionButtonSx(cleanButtonActive, uploadToolbarBtnSx),
     [cleanButtonActive],
   )
 
-  const draftIdSet = useMemo(() => new Set(draftIds), [draftIds])
-
-  const draftDirty = useMemo(
-    () => draftIds.join('\0') !== savedIds.join('\0'),
-    [draftIds, savedIds],
-  )
-
   const hasActiveValidation = validatedPreview !== null || validationSessionId !== null
   const hasActiveValidationRef = useRef(hasActiveValidation)
-  hasActiveValidationRef.current = hasActiveValidation
+  useEffect(() => {
+    hasActiveValidationRef.current = hasActiveValidation
+  }, [hasActiveValidation])
 
   const clearValidationIfNeeded = useCallback(() => {
     setValidatedPreview((prev) => (prev !== null ? null : prev))
@@ -463,32 +372,6 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     if (fileInputRef.current) fileInputRef.current.value = ''
   }, [])
 
-  const applySampleUploadData = useCallback(
-    (fields: InputFieldDef[]) => {
-      validateGenRef.current += 1
-      setIsValidating(false)
-      const sample = buildSamplePaste(fields)
-      pasteTextRef.current = sample
-      setPasteDefault(sample)
-      setPasteResetKey((k) => k + 1)
-      setValidatedPreview(null)
-      setValidationSessionId(null)
-      setErrors([])
-      setFileName(null)
-      setFileSize(null)
-      fileTextRef.current = ''
-      clearFileInput()
-    },
-    [clearFileInput],
-  )
-
-  const toggleDraft = useCallback((id: string) => {
-    setDraftIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id)
-      return [...prev, id]
-    })
-  }, [])
-
   const clearUploadData = useCallback(async () => {
     validateGenRef.current += 1
     setIsValidating(false)
@@ -517,8 +400,6 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
 
   const handleReset = () => {
     if (isValidating || isStartingQc) return
-    setDraftIds([])
-    setSavedIds([])
     setMode('paste')
     setPreviewEpoch(0)
     void clearUploadData().then(() => {
@@ -526,28 +407,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
     })
   }
 
-  const handleSaveFields = () => {
-    if (draftIds.length === 0) {
-      showToast('Select at least one field', 'warning')
-      return
-    }
-    const ordered = draftIds.filter((id) => Boolean(AVAILABLE_INPUT_FIELDS.find((f) => f.id === id)))
-    saveFieldIds(ordered)
-    setSavedIds(ordered)
-    setDraftIds(ordered)
-    const nextFields = fieldsFromIds(ordered)
-    applySampleUploadData(nextFields)
-    showToast('Input fields saved', 'success')
-  }
-
   const handleValidate = async () => {
-    if (savedFields.length === 0) {
-      setErrors(['Save at least one input field before validating'])
-      setValidatedPreview(null)
-      setValidationSessionId(null)
-      return
-    }
-
     if (pasteInputRef.current) {
       pasteTextRef.current = pasteInputRef.current.value
     }
@@ -583,7 +443,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
       const response = await validateUpload({
         mode,
         raw,
-        fieldIds: savedIds,
+        fieldIds: FIXED_UPLOAD_IDS,
         file:
           mode === 'file' && fileName && fileSize != null
             ? { name: fileName, size: fileSize }
@@ -681,7 +541,7 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
   return (
     <PageFrame
       title="Upload"
-      subtitle="Configure required columns for this QC tool, then paste or upload product data."
+      subtitle="Paste or upload product data (ASIN, Product ID, SKU), validate, and start QC."
       actions={
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Button variant="outlined" onClick={handleReset} disabled={busy} sx={uploadToolbarBtnSx}>
@@ -707,13 +567,6 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         </Box>
       }
     >
-      <InputFieldsPanel
-        draftIdSet={draftIdSet}
-        draftDirty={draftDirty}
-        onToggle={toggleDraft}
-        onSave={handleSaveFields}
-      />
-
       <Box
         sx={{
           display: 'flex',
@@ -791,7 +644,6 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
           borderColor: 'divider',
           overflow: 'hidden',
           bgcolor: 'background.paper',
-          opacity: savedFields.length === 0 ? 0.6 : 1,
         }}
         aria-hidden={mode !== 'paste'}
       >
@@ -803,17 +655,11 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
             bgcolor: 'background.paper',
           }}
         >
-          {savedFields.length === 0 ? (
-            <Typography sx={{ fontSize: '12px', color: 'text.secondary', py: 1.1 }}>
-              Save input fields to show the column header here
-            </Typography>
-          ) : (
-            <TabularColumnHeader fields={savedFields} />
-          )}
+          <TabularColumnHeader fields={FIXED_UPLOAD_FIELDS} />
         </Box>
         <PasteDataInput
-          fields={savedFields}
-          disabled={savedFields.length === 0}
+          fields={FIXED_UPLOAD_FIELDS}
+          disabled={false}
           resetKey={pasteResetKey}
           defaultValue={pasteDefault}
           inputRef={pasteInputRef}
@@ -831,15 +677,12 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
         }}
         aria-hidden={mode !== 'file'}
       >
-        {savedFields.length > 0 && (
-          <Box sx={{ mb: 1.5 }}>
-            <TabularColumnHeader fields={savedFields} />
-          </Box>
-        )}
+        <Box sx={{ mb: 1.5 }}>
+          <TabularColumnHeader fields={FIXED_UPLOAD_FIELDS} />
+        </Box>
         <Button
           component="label"
           variant="outlined"
-          disabled={savedFields.length === 0}
           startIcon={<UploadFileOutlinedIcon sx={{ fontSize: 16 }} />}
           sx={{ height: 32, fontSize: '12px', borderRadius: 0.5 }}
         >
@@ -856,14 +699,18 @@ export function UploadPage({ onStartQc }: UploadPageProps) {
           <Typography sx={{ fontSize: '12px', mt: 1, color: 'text.secondary' }}>{fileName}</Typography>
         )}
         <Typography sx={{ fontSize: '11px', mt: 1, color: 'text.secondary' }}>
-          File columns must match the selected fields above
+          File columns must match ASIN, Product ID, and SKU
         </Typography>
       </Paper>
 
       {errors.length > 0 && <ValidationErrors errors={errors} />}
 
       {validatedPreview && (
-        <ValidatedPreview key={previewEpoch} validation={validatedPreview} fields={savedFields} />
+        <ValidatedPreview
+          key={previewEpoch}
+          validation={validatedPreview}
+          fields={FIXED_UPLOAD_FIELDS}
+        />
       )}
     </PageFrame>
   )

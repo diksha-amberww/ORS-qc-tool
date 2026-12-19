@@ -5,6 +5,8 @@ function newSessionId() {
 }
 
 export function createBatchSession(sessionId, fieldIds, rows) {
+  // Evict previous sessions so repeated 15k-row uploads never accumulate in Main RAM.
+  sessions.clear()
   const session = {
     sessionId,
     fieldIds: [...fieldIds],
@@ -18,6 +20,12 @@ export function createBatchSession(sessionId, fieldIds, rows) {
 
 export function getBatchSession(sessionId) {
   return sessions.get(sessionId) ?? null
+}
+
+export function getBatchRow(sessionId, rowIndex) {
+  const session = sessions.get(sessionId)
+  if (!session || !Array.isArray(session.rows)) return null
+  return session.rows[rowIndex] ?? null
 }
 
 export function markBatchRunning(sessionId) {

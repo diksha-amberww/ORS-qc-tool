@@ -86,6 +86,8 @@ export function liveOutputReason(
 
   if (result.verdict === 'PASS') return '—'
 
+  const mismatches: typeof result.comparisons = []
+  const reviews: typeof result.comparisons = []
   for (const field of result.comparisons) {
     if (field.key === 'error') continue
     const outcome =
@@ -97,12 +99,27 @@ export function liveOutputReason(
         thresholds,
         { brandCompanyTable, brandAliases: brandCompanyTable },
       )
-    if (field.key === 'brand' && field.reason) {
-      if (outcome === 'MISMATCH') return `FAIL: Brand — ${field.reason}`
-      if (outcome === 'REVIEW') return `NEEDS REVIEW: Brand — ${field.reason}`
-    }
     if (outcome === 'MISMATCH') {
-      return `FAIL: ${field.label} Mismatch`
+      mismatches.push(field)
+    } else if (outcome === 'REVIEW') {
+      reviews.push(field)
+    }
+  }
+
+  if (mismatches.length === 1) {
+    const field = mismatches[0]
+    if (field.key === 'brand' && field.reason) {
+      return `FAIL: Brand — ${field.reason}`
+    }
+    return `FAIL: ${field.label} Mismatch`
+  }
+  if (mismatches.length > 1) {
+    return `FAIL: ${mismatches.map((f) => f.label || f.key).join(', ')}`
+  }
+
+  for (const field of reviews) {
+    if (field.key === 'brand' && field.reason) {
+      return `NEEDS REVIEW: Brand — ${field.reason}`
     }
   }
 

@@ -5,15 +5,20 @@ export type InputFieldDef = {
   id: string
   label: string
   kind?: InputFieldKind
+  /** Optional alternate header names accepted when parsing CSV/TSV headers. */
+  aliases?: string[]
 }
+
+/** Fixed columns for the Upload page (order: ASIN, Product ID, SKU). */
+export const UPLOAD_FIELD_IDS: readonly string[] = ['asin', 'upc', 'part_sku']
 
 /** Available columns a vendor may enable for their QC tool. Not permanently required. */
 export const AVAILABLE_INPUT_FIELDS: InputFieldDef[] = [
-  { id: 'part_sku', label: 'PART SKU' },
   { id: 'asin', label: 'ASIN', kind: 'asin' },
+  { id: 'upc', label: 'Product ID', kind: 'upc', aliases: ['Product ID', 'Product_ID', 'UPC'] },
+  { id: 'part_sku', label: 'SKU', aliases: ['SKU', 'PART SKU', 'Vendor SKU'] },
   { id: 'brand', label: 'Brand' },
   { id: 'line', label: 'Line' },
-  { id: 'upc', label: 'UPC', kind: 'upc' },
 ]
 
 export const INPUT_FIELDS_STORAGE_KEY = 'qc-template-selected-input-fields'

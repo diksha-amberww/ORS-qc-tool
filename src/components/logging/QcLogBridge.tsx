@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useBatchDemo } from '../../context/BatchDemoContext'
-import { useLogs } from '../../context/LogsContext'
+import { useLogActions } from '../../context/LogsContext'
 import { subscribeQcPipelineLogs } from '../../services/qc/subscribeQcPipelineLogs'
 import { vendorLoginLineToAppendLog } from '../../services/qc/qcPipelineLogging'
 import { subscribeVendorLoginLogs } from '../../services/vendorSession/vendorSessionApi'
@@ -9,7 +9,7 @@ import { subscribeVendorLoginLogs } from '../../services/vendorSession/vendorSes
  * Subscribes to Electron QC pipeline + vendor login streams and appends to the global Logs store.
  */
 export function QcLogBridge() {
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const { status, currentBatchLabel } = useBatchDemo()
 
   useEffect(() => subscribeQcPipelineLogs(appendLog), [appendLog])

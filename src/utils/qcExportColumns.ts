@@ -1,4 +1,4 @@
-import type { QcResult, QcVerdict } from '../types/qc'
+import type { LiveOutputDiscoveredSchema, QcResult, QcVerdict } from '../types/qc'
 
 export type ExportColumnGroup = 'meta' | 'identity' | 'comparison' | 'tokens' | 'mandatory'
 
@@ -102,7 +102,7 @@ function fieldOutcomeLabel(outcome: QcResult['comparisons'][number]['outcome']):
 
 function withScoreAndReason(base: string, field: NonNullable<ReturnType<typeof comparisonField>>): string {
   const parts = [base]
-  if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+  if (typeof field.score === 'number') parts.push(`Score: ${field.score}%`)
   const outcome = fieldOutcomeLabel(field.outcome)
   if (outcome) parts.push(outcome)
   if (field.reason) parts.push(field.reason)
@@ -207,6 +207,59 @@ export function discoverExportCatalog(results: QcResult[]) {
   return { mandatory, optional, all: [...mandatory, ...optional] }
 }
 
+/** O(1) catalog builder from SQLite-maintained discoveredSchema. */
+export function buildExportCatalogFromSchema(schema: LiveOutputDiscoveredSchema) {
+  const mandatory = buildMandatoryExportColumns()
+  const source = schema.sourceLabel || 'Vendor'
+  const target = schema.targetLabel || 'Amazon'
+  const optional: ExportColumnDef[] = [{ key: 'meta:id', label: 'Result ID', group: 'meta' }]
+
+  const idFields =
+    schema.identityFields.length > 0 ? schema.identityFields : [...CANONICAL_IDENTITY_KEYS]
+  for (const field of idFields) {
+    optional.push({
+      key: `identity:${field.key}`,
+      label: field.label || field.key,
+      group: 'identity',
+    })
+  }
+
+  const cmpFields =
+    schema.comparisonFields.length > 0
+      ? schema.comparisonFields
+      : CANONICAL_COMPARISON_KEYS.map((key) => ({
+          key,
+          label: key.charAt(0).toUpperCase() + key.slice(1),
+        }))
+  for (const field of cmpFields) {
+    const label = field.label || field.key
+    optional.push({
+      key: `comparison:${field.key}:source`,
+      label: `${label} (${source})`,
+      group: 'comparison',
+    })
+    optional.push({
+      key: `comparison:${field.key}:target`,
+      label: `${label} (${target})`,
+      group: 'comparison',
+    })
+    if (field.key === 'title' || field.key === 'image') {
+      optional.push({
+        key: `comparison:${field.key}:score`,
+        label: `${label} Score`,
+        group: 'comparison',
+      })
+    }
+  }
+
+  optional.push(
+    { key: 'meta:inputTokens', label: 'Input Tokens', group: 'tokens' },
+    { key: 'meta:outputTokens', label: 'Output Tokens', group: 'tokens' },
+  )
+
+  return { mandatory, optional, all: [...mandatory, ...optional] }
+}
+
 /** @deprecated Use discoverExportCatalog */
 export function discoverExportColumns(results: QcResult[]): ExportColumnDef[] {
   const { all } = discoverExportCatalog(results)
@@ -289,7 +342,7 @@ export function getExportCellValue(result: QcResult, columnKey: string): string 
         ? 'No image data'
         : fieldOutcomeLabel(field.outcome) || '—',
     ]
-    if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+    if (typeof field.score === 'number') parts.push(`Score: ${field.score}%`)
     if (field.reason) parts.push(field.reason)
     return parts.join(' · ')
   }
@@ -320,8 +373,15 @@ export function getExportCellValue(result: QcResult, columnKey: string): string 
     const errorField = comparisonField(result, 'error')
     if (errorField?.targetValue) return errorField.targetValue
     if (result.verdict !== 'FAIL' && result.verdict !== 'MANUAL_REVIEW') return '—'
-    const mismatches = result.comparisons
-      .filter((c) => c.key !== 'error')
+    const nonError = result.comparisons.filter((c) => c.key !== 'error')
+    const mismatches = nonError.filter((c) => c.outcome === 'MISMATCH').map((c) => c.label)
+    if (mismatches.length) return mismatches.join(', ')
+    if (result.verdict === 'MANUAL_REVIEW') {
+      const reviews = nonError.filter((c) => c.outcome === 'REVIEW').map((c) => c.label)
+      if (reviews.length) return reviews.join(', ')
+    }
+    const legacyDiffs = nonError
+      .filter((c) => !c.outcome)
       .filter((c) => {
         const s = (c.sourceValue ?? '').trim().toLowerCase()
         const t = (c.targetValue ?? '').trim().toLowerCase()
@@ -329,7 +389,7 @@ export function getExportCellValue(result: QcResult, columnKey: string): string 
         return s !== t
       })
       .map((c) => c.label)
-    if (mismatches.length) return mismatches.join(', ')
+    if (legacyDiffs.length) return legacyDiffs.join(', ')
     return result.verdict === 'FAIL' ? 'Verdict FAIL' : 'Manual review'
   }
   if (columnKey === 'meta:timestamp') {

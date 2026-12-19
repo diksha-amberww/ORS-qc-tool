@@ -1,10 +1,10 @@
 /** Mirrors `src/data/inputFields.ts` — keep in sync for main-process validation. */
 export const AVAILABLE_INPUT_FIELDS = [
-  { id: 'part_sku', label: 'PART SKU' },
   { id: 'asin', label: 'ASIN', kind: 'asin' },
+  { id: 'upc', label: 'Product ID', kind: 'upc', aliases: ['Product ID', 'Product_ID', 'UPC'] },
+  { id: 'part_sku', label: 'SKU', aliases: ['SKU', 'PART SKU', 'Vendor SKU'] },
   { id: 'brand', label: 'Brand' },
   { id: 'line', label: 'Line' },
-  { id: 'upc', label: 'UPC', kind: 'upc' },
 ]
 
 export function getFieldById(id) {

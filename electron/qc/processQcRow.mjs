@@ -2,12 +2,19 @@ import { fetchAmazonListingByAsin } from '../amazon/fetchAmazonListingByAsin.mjs
 import { templateScrapeFailureFromRow } from '../errorEngineScrape.mjs'
 import { getVendorScraper } from '../vendor/scrapeRegistry.mjs'
 import { loadBrandAliasPairs } from '../brandAliasStore.mjs'
+import { getBatchRow } from '../qcBatchStore.mjs'
 import { compareListings } from './listingCompare.mjs'
 import { vendorScrapeFailurePayload } from './researchMissResult.mjs'
 
 const DEFAULT_THRESHOLDS = {
   titleSimilarityPercent: 70,
   imageSimilarityPercent: 70,
+}
+
+function clampSimilarityThreshold(value, fallback) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(100, Math.max(5, Math.round(n)))
 }
 
 function pickAsin(row) {
@@ -27,7 +34,12 @@ function pickSku(row) {
  */
 export async function processQcRow(payload, options = {}) {
   const emit = options.emit
-  const row = payload?.row
+  const row =
+    payload?.row && typeof payload.row === 'object'
+      ? payload.row
+      : typeof payload?.sessionId === 'string' && typeof payload?.rowIndex === 'number'
+        ? getBatchRow(payload.sessionId, payload.rowIndex)
+        : null
   if (!row || typeof row !== 'object') {
     return { ok: false, phase: 'compare', error: 'Invalid row payload.' }
   }
@@ -94,10 +106,14 @@ export async function processQcRow(payload, options = {}) {
 
   const settings = payload.settings && typeof payload.settings === 'object' ? payload.settings : {}
   const thresholds = {
-    titleSimilarityPercent:
-      Number(settings.titleSimilarityPercent) || DEFAULT_THRESHOLDS.titleSimilarityPercent,
-    imageSimilarityPercent:
-      Number(settings.imageSimilarityPercent) || DEFAULT_THRESHOLDS.imageSimilarityPercent,
+    titleSimilarityPercent: clampSimilarityThreshold(
+      settings.titleSimilarityPercent,
+      DEFAULT_THRESHOLDS.titleSimilarityPercent,
+    ),
+    imageSimilarityPercent: clampSimilarityThreshold(
+      settings.imageSimilarityPercent,
+      DEFAULT_THRESHOLDS.imageSimilarityPercent,
+    ),
   }
   let brandCompanyTable = Array.isArray(payload.brandCompanyTable)
     ? payload.brandCompanyTable

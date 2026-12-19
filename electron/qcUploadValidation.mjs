@@ -1,7 +1,6 @@
 import { AVAILABLE_INPUT_FIELDS, fieldsFromIds, normalizeHeader } from './qcFieldCatalog.mjs'
 
-export const QC_UPLOAD_MAX_BYTES = 10 * 1024 * 1024
-export const QC_UPLOAD_MAX_ROWS = 15000
+export const QC_UPLOAD_MAX_BYTES = 100 * 1024 * 1024
 export const QC_VALIDATE_PREVIEW_ROWS = 100
 const ALLOWED_FILE_EXTENSIONS = new Set(['.csv', '.txt', '.tsv'])
 const ASIN_RE = /^B[0-9A-Z]{9}$/i
@@ -20,7 +19,15 @@ function tryMapHeader(cells, fields) {
   })
   const mapping = {}
   for (const field of fields) {
-    const idx = indexByNorm.get(normalizeHeader(field.label))
+    const candidates = [field.label, ...(field.aliases ?? [])]
+    let idx
+    for (const candidate of candidates) {
+      const found = indexByNorm.get(normalizeHeader(candidate))
+      if (found !== undefined) {
+        idx = found
+        break
+      }
+    }
     if (idx === undefined) return null
     mapping[field.id] = idx
   }
@@ -232,9 +239,6 @@ export function runUploadValidation(request) {
 
   const { rows, errors: parseErrors } = parseDelimitedText(raw, fields)
   errors.push(...parseErrors)
-  if (rows.length > QC_UPLOAD_MAX_ROWS) {
-    errors.push(`Too many rows (${rows.length}). Maximum is ${QC_UPLOAD_MAX_ROWS}.`)
-  }
   if (rows.length < 1 && parseErrors.length === 0) {
     errors.push('At least one data row is required')
   }

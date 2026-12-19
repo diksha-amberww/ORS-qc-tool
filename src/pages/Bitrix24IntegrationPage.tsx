@@ -15,7 +15,7 @@ import { CredentialGroupCard } from '../components/credentials/CredentialGroupCa
 import { useToast } from '../components/toast'
 import { getCredentialGroupById } from '../config/credentialManifest'
 import { useBitrix24Settings } from '../context/Bitrix24SettingsContext'
-import { useLogs } from '../context/LogsContext'
+import { useLogActions } from '../context/LogsContext'
 import { BITRIX24_TRIGGER_IDS } from '../services/bitrix24/defaultTemplates'
 import { sendBitrix24Message, testBitrix24Connection } from '../services/bitrix24/bitrix24Api'
 import { renderBitrix24Template } from '../services/bitrix24/templateRenderer'
@@ -51,7 +51,8 @@ const fieldSx = {
 
 const SAMPLE_PREVIEW_PAYLOAD = buildQcEventPayload({
   batchLabel: 'QC-001',
-  completed: [],
+  completedCount: 0,
+  passCount: 0,
   total: 100,
   status: 'running',
   startedAt: Date.now() - 45 * 60 * 1000,
@@ -60,7 +61,7 @@ const SAMPLE_PREVIEW_PAYLOAD = buildQcEventPayload({
 
 export function Bitrix24IntegrationPage() {
   const { showToast } = useToast()
-  const { appendLog } = useLogs()
+  const { appendLog } = useLogActions()
   const { bitrix24, updateBitrix24, resetBitrix24 } = useBitrix24Settings()
   const bitrixGroup = getCredentialGroupById(BITRIX_GROUP_ID)
 
