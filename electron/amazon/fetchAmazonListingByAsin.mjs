@@ -11,13 +11,31 @@ const ASIN_RE = /^B[0-9A-Z]{9}$/i
 
 /**
  * @param {string} asin
+ * @param {{ emit?: (input: import('../qc/qcLogEmitter.mjs').QcPipelineLogInput) => void, batchLabel?: string, sku?: string }} [logContext]
  * @returns {Promise<{ ok: true, extract: import('./normalizeAmazonListing.mjs').AmazonListingExtract } | { ok: false, kind: string, error: string }>}
  */
-export async function fetchAmazonListingByAsin(asin) {
+export async function fetchAmazonListingByAsin(asin, logContext = {}) {
+  const { emit, batchLabel, sku } = logContext
   const normalizedAsin = String(asin ?? '').trim().toUpperCase()
+  const skuLabel = sku?.trim() || 'SKU-UNKNOWN'
+
   if (!ASIN_RE.test(normalizedAsin)) {
-    return { ok: false, kind: 'parse', error: `Invalid ASIN: ${asin}` }
+    const error = `Invalid ASIN: ${asin}`
+    emit?.({
+      category: 'ERROR',
+      message: `Amazon catalog load failed — ${skuLabel}`,
+      detail: error,
+      batchLabel,
+    })
+    return { ok: false, kind: 'parse', error }
   }
+
+  emit?.({
+    category: 'SCRAPING',
+    message: `Amazon SP-API catalog load started — ${skuLabel}`,
+    detail: normalizedAsin,
+    batchLabel,
+  })
 
   const values = await getDecryptedValues([...SP_API_LWA_KEYS, 'SP_API_MARKETPLACE_ID'])
   const marketplaceId = values.SP_API_MARKETPLACE_ID?.trim() || DEFAULT_MARKETPLACE_ID
@@ -28,6 +46,12 @@ export async function fetchAmazonListingByAsin(asin) {
     refreshToken: values.SP_API_REFRESH_TOKEN,
   })
   if (!lwa.ok) {
+    emit?.({
+      category: 'ERROR',
+      message: `Amazon catalog load failed — ${skuLabel}`,
+      detail: lwa.error,
+      batchLabel,
+    })
     return { ok: false, kind: 'credentials', error: lwa.error }
   }
 
@@ -56,10 +80,17 @@ export async function fetchAmazonListingByAsin(asin) {
     } catch {
       /* use raw snippet */
     }
+    const error = `Amazon catalog request failed (HTTP ${res.status}): ${detail}`
+    emit?.({
+      category: 'ERROR',
+      message: `Amazon catalog load failed — ${skuLabel}`,
+      detail: error,
+      batchLabel,
+    })
     return {
       ok: false,
       kind: res.status === 403 || res.status === 401 ? 'credentials' : 'network',
-      error: `Amazon catalog request failed (HTTP ${res.status}): ${detail}`,
+      error,
     }
   }
 
@@ -67,9 +98,22 @@ export async function fetchAmazonListingByAsin(asin) {
   try {
     catalogJson = JSON.parse(text)
   } catch {
-    return { ok: false, kind: 'parse', error: 'Amazon catalog response was not valid JSON.' }
+    const error = 'Amazon catalog response was not valid JSON.'
+    emit?.({
+      category: 'ERROR',
+      message: `Amazon catalog load failed — ${skuLabel}`,
+      detail: error,
+      batchLabel,
+    })
+    return { ok: false, kind: 'parse', error }
   }
 
   const extract = normalizeAmazonListing(normalizedAsin, marketplaceId, catalogJson)
+  emit?.({
+    category: 'SCRAPING',
+    message: `Amazon SP-API catalog loaded — ${skuLabel}`,
+    detail: normalizedAsin,
+    batchLabel,
+  })
   return { ok: true, extract }
 }

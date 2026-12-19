@@ -153,7 +153,7 @@ async function testAnthropic(values, log, emit) {
     emit,
     'WAITING',
     'Anthropic API request',
-    'POST https://api.anthropic.com/v1/messages (model claude-haiku-4-5-20251001, max_tokens 1, key not logged)',
+    'POST https://api.anthropic.com/v1/messages (model claude-haiku-5-5, max_tokens 1, key not logged)',
   )
 
   let res
@@ -166,7 +166,7 @@ async function testAnthropic(values, log, emit) {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: 'claude-haiku-5-5',
         max_tokens: 1,
         messages: [{ role: 'user', content: 'ping' }],
       }),

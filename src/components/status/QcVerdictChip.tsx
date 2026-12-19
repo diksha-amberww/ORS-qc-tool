@@ -13,7 +13,7 @@ export function verdictTone(verdict: QcVerdict): QcVerdictTone {
 export function formatVerdictLabel(verdict: QcVerdict): string {
   if (verdict === 'PASS') return 'MATCH'
   if (verdict === 'FAIL') return 'NO MATCH'
-  return 'NEEDS REVIEW'
+  return 'MANUAL REVIEW'
 }
 
 /** Dark-mode: surrounding UI bg, colored text + border. Light: filled chip. */

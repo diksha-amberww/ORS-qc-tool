@@ -9,7 +9,11 @@ import { isRetryableScrapeKind } from '../../errorEngine/scrapeErrorPolicy'
 import { normalizeScrapeErrorKind } from '../errorEngine/errorEngineService'
 import { scrapeProductForRow } from '../scraping/vendorScrape'
 import { buildQcResultForRow } from './qcEngineService'
-import { buildFailedQcResult, listingQcPayloadToQcResult } from './listingQcMapper'
+import {
+  buildFailedQcResult,
+  buildResearchMissQcResult,
+  listingQcPayloadToQcResult,
+} from './listingQcMapper'
 import type { AppendLogInput } from '../../types/log'
 import type { VendorLoginGateRefs } from '../vendorSession/vendorLoginGate'
 
@@ -26,6 +30,10 @@ export type ProcessQcRowContext = {
 
 function qcBridge() {
   return typeof window !== 'undefined' ? window.electronAPI?.qc : undefined
+}
+
+function withInputRow(result: QcResult, row: InputRow): QcResult {
+  return { ...result, inputRow: { ...row } }
 }
 
 async function invokeBackendProcessRow(
@@ -69,7 +77,7 @@ export async function processQcRowForBatch(
       loginGateRefs: context.loginGateRefs,
       appendLog: context.appendLog,
     })
-    return buildQcResultForRow(row, context.settings, context.brandAliases)
+    return withInputRow(buildQcResultForRow(row, context.settings, context.brandAliases), row)
   }
 
   const response = await invokeBackendProcessRow(row, context)
@@ -77,17 +85,28 @@ export async function processQcRowForBatch(
   if (!response.ok) {
     if (response.phase === 'vendor') {
       const kind = normalizeScrapeErrorKind(response.kind)
+      if (!isRetryableScrapeKind(kind)) {
+        return withInputRow(
+          buildResearchMissQcResult(row, {
+            errorMessage: response.error,
+            kind,
+            amazonExtract: response.amazonExtract,
+            vendorExtract: response.vendorExtract,
+          }),
+          row,
+        )
+      }
       throw new ScrapeOperationError({
         kind,
         message: response.error,
         sku: String(row.part_sku ?? row.sku ?? ''),
-        retryable: isRetryableScrapeKind(kind),
+        retryable: true,
       })
     }
-    return buildFailedQcResult(row, response.error)
+    return withInputRow(buildFailedQcResult(row, response.error), row)
   }
 
-  return listingQcPayloadToQcResult(response.result)
+  return withInputRow(listingQcPayloadToQcResult(response.result), row)
 }
 
 /** Single-row QC for Sandbox (backend when Electron is available). */
@@ -100,7 +119,7 @@ export async function processQcRowForSandbox(
 ): Promise<QcResult> {
   const bridge = qcBridge()
   if (!bridge?.processRow) {
-    return buildQcResultForRow(row, context.settings, context.brandAliases)
+    return withInputRow(buildQcResultForRow(row, context.settings, context.brandAliases), row)
   }
 
   const response = await invokeBackendProcessRow(row, {
@@ -112,15 +131,26 @@ export async function processQcRowForSandbox(
   if (!response.ok) {
     if (response.phase === 'vendor') {
       const kind = normalizeScrapeErrorKind(response.kind)
+      if (!isRetryableScrapeKind(kind)) {
+        return withInputRow(
+          buildResearchMissQcResult(row, {
+            errorMessage: response.error,
+            kind,
+            amazonExtract: response.amazonExtract,
+            vendorExtract: response.vendorExtract,
+          }),
+          row,
+        )
+      }
       throw new ScrapeOperationError({
         kind,
         message: response.error,
         sku: String(row.part_sku ?? row.sku ?? ''),
-        retryable: isRetryableScrapeKind(kind),
+        retryable: true,
       })
     }
-    return buildFailedQcResult(row, response.error)
+    return withInputRow(buildFailedQcResult(row, response.error), row)
   }
 
-  return listingQcPayloadToQcResult(response.result)
+  return withInputRow(listingQcPayloadToQcResult(response.result), row)
 }

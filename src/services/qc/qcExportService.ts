@@ -1,9 +1,11 @@
 import type { QcExportRequest, QcExportResponse } from '../../types/qcExport'
 import {
   buildExportCsv,
-  buildExportSpreadsheetMl,
+  buildExportXlsxBuffer,
+  downloadExportBuffer,
   downloadExportFile,
   filterQcResultsForExport,
+  QC_EXPORT_XLSX_MIME,
 } from '../../utils/qcExport'
 
 function buildExportFileName(
@@ -15,12 +17,12 @@ function buildExportFileName(
   const stamp = new Date().toISOString().slice(0, 10)
   const scopeLabel = scope === 'partial' ? 'Partial' : 'Full'
   const filterLabel = filter === 'all' ? 'all' : filter
-  const ext = format === 'csv' ? 'csv' : 'xls'
+  const ext = format === 'csv' ? 'csv' : 'xlsx'
   return `QC_${scopeLabel}_${stamp}_${filterLabel}_${rowCount}rows.${ext}`
 }
 
 /** In-process export (web / dev) — same validation and file content as the Electron main process. */
-export function exportQcBatchInProcess(request: QcExportRequest): QcExportResponse {
+export async function exportQcBatchInProcess(request: QcExportRequest): Promise<QcExportResponse> {
   const { scope, format, filter, results, batchTotal } = request
 
   if (scope === 'partial' && results.length === 0) {
@@ -48,8 +50,8 @@ export function exportQcBatchInProcess(request: QcExportRequest): QcExportRespon
     const csv = buildExportCsv(filteredRows)
     downloadExportFile(fileName, csv)
   } else {
-    const xml = buildExportSpreadsheetMl(filteredRows)
-    downloadExportFile(fileName, xml, 'application/vnd.ms-excel')
+    const buffer = await buildExportXlsxBuffer(filteredRows)
+    downloadExportBuffer(fileName, buffer, QC_EXPORT_XLSX_MIME)
   }
 
   return {

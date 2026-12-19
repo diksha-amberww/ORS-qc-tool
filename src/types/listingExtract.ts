@@ -38,6 +38,12 @@ export type ListingComparison = {
   targetValue: string
   outcome: QcCompareOutcome
   reason?: string
+  score?: number
+}
+
+export type ClaudeUsageCall = {
+  inputTokens: number
+  outputTokens: number
 }
 
 export type ListingQcPayload = {
@@ -48,6 +54,8 @@ export type ListingQcPayload = {
   vendorExtract: VendorListingExtract
   inputTokens: number
   outputTokens: number
+  /** Per–API-call token usage (title + image) for tiered cost. */
+  usageCalls?: ClaudeUsageCall[]
 }
 
 export type QcProcessRowSuccess = {
@@ -60,6 +68,8 @@ export type QcProcessRowFailure = {
   phase: 'amazon' | 'vendor' | 'compare'
   error: string
   kind?: string
+  amazonExtract?: AmazonListingExtract | null
+  vendorExtract?: VendorListingExtract | null
 }
 
 export type QcProcessRowResponse = QcProcessRowSuccess | QcProcessRowFailure

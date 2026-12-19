@@ -11,6 +11,7 @@ import { registerQcExportIpc } from './qcExportIpc.mjs'
 import { registerCustomExportIpc } from './export/exportIpc.mjs'
 import { registerQcIpc } from './qcIpc.mjs'
 import { registerBitrix24Ipc } from './bitrix24Ipc.mjs'
+import { registerBrandAliasIpc } from './brandAliasIpc.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const preloadPath = path.join(__dirname, 'preload.cjs')
@@ -191,6 +192,7 @@ app.whenReady().then(async () => {
     registerErrorEngineIpc()
     registerVendorSessionIpc()
     registerBitrix24Ipc()
+    registerBrandAliasIpc()
   } catch (err) {
     console.error('[electron] IPC registration failed:', err)
   }

@@ -22,7 +22,7 @@ import { useAiUsage } from '../context/AiUsageContext'
 import { useBatchDemo } from '../context/BatchDemoContext'
 import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
 import { clearQcUpload } from '../services/qcApi'
-import { formatUsd, HAIKU_INPUT_PER_M, HAIKU_OUTPUT_PER_M, tokenCostUsd } from '../utils/aiPricing'
+import { AI_COSTS_SUBTITLE, formatUsd, tokenCostUsd } from '../utils/aiPricing'
 import { fontFamilyMono } from '../theme/typography'
 import { useAppTheme } from '../theme'
 
@@ -108,11 +108,13 @@ export function AiCostsPage() {
   const { inputTokens, outputTokens, batchCost } = useMemo(() => {
     let input = 0
     let output = 0
+    let batchCost = 0
     completed.forEach((r) => {
       input += r.inputTokens ?? 0
       output += r.outputTokens ?? 0
+      batchCost += tokenCostUsd(r.inputTokens ?? 0, r.outputTokens ?? 0, r.usageCalls)
     })
-    return { inputTokens: input, outputTokens: output, batchCost: tokenCostUsd(input, output) }
+    return { inputTokens: input, outputTokens: output, batchCost }
   }, [completed])
 
   const skuCount = completed.length
@@ -136,7 +138,7 @@ export function AiCostsPage() {
           identity,
           input,
           output,
-          cost: tokenCostUsd(input, output),
+          cost: tokenCostUsd(input, output, result.usageCalls),
         }
       }),
     [completed],
@@ -166,7 +168,7 @@ export function AiCostsPage() {
   return (
     <PageFrame
       title="AI costs"
-      subtitle={`Claude Haiku 4.5 · $${HAIKU_INPUT_PER_M}/M input · $${HAIKU_OUTPUT_PER_M}/M output`}
+      subtitle={AI_COSTS_SUBTITLE}
       actions={
         <Typography
           sx={{

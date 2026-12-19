@@ -12,6 +12,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     clearUpload: () => ipcRenderer.invoke('qc:clearUpload'),
     exportBatch: (request) => ipcRenderer.invoke('qc:exportBatch', request),
     processRow: (payload) => ipcRenderer.invoke('qc:processRow', payload),
+    onPipelineLog: (callback) => {
+      const listener = (_event, payload) => {
+        if (typeof callback !== 'function' || !payload || typeof payload.message !== 'string') return
+        callback(payload)
+      }
+      ipcRenderer.on('qc:pipelineLog', listener)
+      return () => ipcRenderer.removeListener('qc:pipelineLog', listener)
+    },
   },
   vendorSession: {
     login: (request) => ipcRenderer.invoke('vendorSession:login', request),
@@ -50,6 +58,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     get: () => ipcRenderer.invoke('qcLiveOutput:get'),
     save: (payload) => ipcRenderer.invoke('qcLiveOutput:save', payload),
     clear: () => ipcRenderer.invoke('qcLiveOutput:clear'),
+  },
+  brandAliases: {
+    get: () => ipcRenderer.invoke('brandAliases:get'),
+    save: (pairs) => ipcRenderer.invoke('brandAliases:save', { pairs }),
   },
   bitrix24: {
     testConnection: () => ipcRenderer.invoke('bitrix24:testConnection'),

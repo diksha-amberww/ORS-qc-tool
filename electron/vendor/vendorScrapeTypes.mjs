@@ -23,6 +23,7 @@
  * @property {number} rowIndex
  * @property {boolean} headless
  * @property {string} [batchLabel]
+ * @property {(input: import('../qc/qcLogEmitter.mjs').QcPipelineLogInput) => void} [emit]
  */
 
 /**

@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { CredentialDecryptError, getDecryptedValues } from './credentialsStore.mjs'
 import {
   cancelOrsNascoVisibleLogin,
+  formatLoginLogLine,
   performOrsNascoVisibleLogin,
 } from './vendor/orsNascoVisibleLogin.mjs'
 
@@ -60,27 +61,41 @@ export function registerVendorSessionIpc() {
       return { ok: true, skipped: true }
     }
 
+    const sender = event.sender
+    const pushLoginLog = (line) => {
+      if (sender && !sender.isDestroyed() && typeof line === 'string') {
+        sender.send('vendorSession:loginLog', line)
+      }
+    }
+
     // Headless ON (default): preserve existing stub behavior (cancellable).
     const headless = payload?.headless !== false
+
     if (headless) {
       headlessLoginAbortRequested = false
       const runId = ++headlessLoginRunId
       try {
+        pushLoginLog(formatLoginLogLine('WAITING', 'Headless ORS NASCO vendor login'))
         const stored = await readVendorPortalCredentials()
-        if (!stored.ok) return stored
+        if (!stored.ok) {
+          pushLoginLog(formatLoginLogLine('FAILED', 'Vendor credentials', stored.error))
+          return stored
+        }
         await delayCancellable(90, runId)
+        pushLoginLog(formatLoginLogLine('SUCCESS', 'Headless vendor session ready'))
         return { ok: true }
       } catch (err) {
         if (err && typeof err === 'object' && 'stopped' in err && err.stopped) {
+          pushLoginLog(formatLoginLogLine('FAILED', 'Vendor login stopped'))
           return { ok: false, error: 'Vendor login stopped.', stopped: true }
         }
         const message = err instanceof Error ? err.message : 'Vendor login failed.'
+        pushLoginLog(formatLoginLogLine('FAILED', 'Vendor login', message))
         return { ok: false, error: message }
       }
     }
 
     // Headless OFF: open ORS NASCO visibly and log in with saved Vendor Credentials.
-    const sender = event.sender
     return performOrsNascoVisibleLogin((line) => {
       if (sender && !sender.isDestroyed()) {
         sender.send('vendorSession:loginLog', line)

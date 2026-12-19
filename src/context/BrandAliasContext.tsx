@@ -37,7 +37,29 @@ export function BrandAliasProvider({ children }: { children: ReactNode }) {
   const [aliases, setAliases] = useState<BrandAlias[]>(loadBrandAliases)
 
   useEffect(() => {
+    const bridge = window.electronAPI?.brandAliases
+    if (!bridge?.get) return
+    let cancelled = false
+    void bridge.get().then((result) => {
+      if (cancelled || !result?.ok || !Array.isArray(result.pairs) || result.pairs.length === 0) {
+        return
+      }
+      setAliases((prev) => (prev.length > 0 ? prev : normalizeBrandAliases(result.pairs)))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
     saveBrandAliases(aliases)
+    const bridge = window.electronAPI?.brandAliases
+    if (bridge?.save && aliases.length > 0) {
+      void bridge.save(aliases.map((row) => ({
+        vendorBrand: row.vendorBrand,
+        amazonBrand: row.amazonBrand,
+      })))
+    }
   }, [aliases])
 
   const saveAliases = useCallback((rows: BrandAlias[]) => {

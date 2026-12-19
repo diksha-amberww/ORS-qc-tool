@@ -9,9 +9,21 @@ export type QcComparisonOptions = {
   brandAliases?: readonly BrandAliasPair[]
   vendorTitle?: string
   amazonBrand?: string
+  titleScore?: number
+  imageScore?: number
 }
 
 export type QcCompareOutcome = 'MATCH' | 'MISMATCH' | 'REVIEW'
+
+/** Map a 1–100 similarity score onto MATCH / REVIEW / MISMATCH using Settings thresholds. */
+export function outcomeFromSimilarityScore(score: number, thresholdPercent: number): QcCompareOutcome {
+  const n = Number(score)
+  const threshold = Number(thresholdPercent)
+  if (!Number.isFinite(n) || !Number.isFinite(threshold)) return 'REVIEW'
+  if (n >= threshold) return 'MATCH'
+  if (n >= Math.round(threshold * 0.65)) return 'REVIEW'
+  return 'MISMATCH'
+}
 
 /** Fixed price tolerance in QC comparisons (not exposed in Settings). */
 const DEFAULT_PRICE_VARIANCE_PERCENT = 15
@@ -97,17 +109,19 @@ export function comparisonOutcomeForKey(
 ): QcCompareOutcome {
   switch (key) {
     case 'title': {
-      const sim = titleSimilarityPercent(sourceValue, targetValue)
-      if (sim >= thresholds.titleSimilarityPercent) return 'MATCH'
-      if (sim >= Math.round(thresholds.titleSimilarityPercent * 0.65)) return 'REVIEW'
-      return 'MISMATCH'
+      const sim =
+        typeof options?.titleScore === 'number'
+          ? options.titleScore
+          : titleSimilarityPercent(sourceValue, targetValue)
+      return outcomeFromSimilarityScore(sim, thresholds.titleSimilarityPercent)
     }
     case 'image': {
       if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
-      const sim = imageSimilarityPercent(sourceValue, targetValue)
-      if (sim >= thresholds.imageSimilarityPercent) return 'MATCH'
-      if (sim >= Math.round(thresholds.imageSimilarityPercent * 0.65)) return 'REVIEW'
-      return 'MISMATCH'
+      const sim =
+        typeof options?.imageScore === 'number'
+          ? options.imageScore
+          : imageSimilarityPercent(sourceValue, targetValue)
+      return outcomeFromSimilarityScore(sim, thresholds.imageSimilarityPercent)
     }
     case 'model':
       return compareModelNumbers(
@@ -139,11 +153,14 @@ export function deriveVerdictFromComparisons(
   options?: QcComparisonOptions,
 ): QcVerdict {
   const titleField = comparisons.find((field) => field.key === 'title')
+  const imageField = comparisons.find((field) => field.key === 'image')
   const brandField = comparisons.find((field) => field.key === 'brand')
   const compareOptions: QcComparisonOptions = {
     ...options,
     vendorTitle: options?.vendorTitle ?? titleField?.sourceValue,
     amazonBrand: options?.amazonBrand ?? brandField?.targetValue,
+    titleScore: options?.titleScore ?? titleField?.score,
+    imageScore: options?.imageScore ?? imageField?.score,
   }
   let hasMismatch = false
   let hasReview = false

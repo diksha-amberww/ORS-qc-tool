@@ -61,6 +61,7 @@ export type SandboxQcResult = {
   fetched: SandboxAsinExtract
   inputTokens: number
   outputTokens: number
+  usageCalls?: { inputTokens: number; outputTokens: number }[]
   costUsd: number
   estimatedX1000Usd: number
 }

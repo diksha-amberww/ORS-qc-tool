@@ -48,6 +48,11 @@ export interface ElectronQcLiveOutputBridge {
   clear: () => Promise<{ ok: true } | { ok: false; error: string }>
 }
 
+export interface ElectronBrandAliasBridge {
+  get: () => Promise<{ ok: true; pairs: BrandAliasPair[] }>
+  save: (pairs: BrandAliasPair[]) => Promise<{ ok: true; pairs: BrandAliasPair[] } | { ok: false; error: string }>
+}
+
 export type QcProcessRowRequest = {
   row: InputRow
   rowIndex: number
@@ -57,6 +62,14 @@ export type QcProcessRowRequest = {
   settings: Pick<AppSettings, 'titleSimilarityPercent' | 'imageSimilarityPercent'>
   brandCompanyTable?: BrandAliasPair[]
   brandAliases?: BrandAliasPair[]
+}
+
+export type QcPipelineLogPayload = {
+  at?: number
+  category?: string
+  message: string
+  detail?: string
+  batchLabel?: string
 }
 
 export interface ElectronQcBridge {
@@ -69,6 +82,7 @@ export interface ElectronQcBridge {
   getSession: (payload: { sessionId: string }) => Promise<QcBatchSessionResponse>
   exportBatch: (request: QcExportRequest) => Promise<QcExportResponse>
   processRow: (payload: QcProcessRowRequest) => Promise<QcProcessRowResponse>
+  onPipelineLog?: (callback: (payload: QcPipelineLogPayload) => void) => () => void
 }
 
 export type ElectronVendorScrapePayload = {
@@ -135,6 +149,7 @@ export interface ElectronBridge {
   errorEngine?: ElectronErrorEngineBridge
   credentials?: ElectronCredentialsBridge
   qcLiveOutput?: ElectronQcLiveOutputBridge
+  brandAliases?: ElectronBrandAliasBridge
   bitrix24?: ElectronBitrix24Bridge
   export?: ElectronExportBridge
 }

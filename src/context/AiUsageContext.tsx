@@ -7,14 +7,18 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { tokenCostUsd } from '../utils/aiPricing'
+import { type ClaudeUsageCall, tokenCostUsd } from '../utils/aiPricing'
 import { loadAiUsageTotals, saveAiUsageTotals } from '../utils/aiUsageStorage'
 
 type AiUsageContextValue = {
   allTimeInputTokens: number
   allTimeOutputTokens: number
   allTimeCostUsd: number
-  recordUsage: (inputTokens: number, outputTokens: number) => void
+  recordUsage: (
+    inputTokens: number,
+    outputTokens: number,
+    usageCalls?: readonly ClaudeUsageCall[],
+  ) => void
   resetAllTimeUsage: () => void
 }
 
@@ -27,25 +31,30 @@ export function AiUsageProvider({ children }: { children: ReactNode }) {
     saveAiUsageTotals(totals)
   }, [totals])
 
-  const recordUsage = useCallback((inputTokens: number, outputTokens: number) => {
-    const input = Math.max(0, inputTokens)
-    const output = Math.max(0, outputTokens)
-    if (input === 0 && output === 0) return
-    setTotals((prev) => ({
-      inputTokens: prev.inputTokens + input,
-      outputTokens: prev.outputTokens + output,
-    }))
-  }, [])
+  const recordUsage = useCallback(
+    (inputTokens: number, outputTokens: number, usageCalls?: readonly ClaudeUsageCall[]) => {
+      const input = Math.max(0, inputTokens)
+      const output = Math.max(0, outputTokens)
+      if (input === 0 && output === 0) return
+      const deltaCost = tokenCostUsd(input, output, usageCalls)
+      setTotals((prev) => ({
+        inputTokens: prev.inputTokens + input,
+        outputTokens: prev.outputTokens + output,
+        costUsd: prev.costUsd + deltaCost,
+      }))
+    },
+    [],
+  )
 
   const resetAllTimeUsage = useCallback(() => {
-    setTotals({ inputTokens: 0, outputTokens: 0 })
+    setTotals({ inputTokens: 0, outputTokens: 0, costUsd: 0 })
   }, [])
 
   const value = useMemo(
     () => ({
       allTimeInputTokens: totals.inputTokens,
       allTimeOutputTokens: totals.outputTokens,
-      allTimeCostUsd: tokenCostUsd(totals.inputTokens, totals.outputTokens),
+      allTimeCostUsd: totals.costUsd,
       recordUsage,
       resetAllTimeUsage,
     }),

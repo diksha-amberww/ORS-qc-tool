@@ -1,4 +1,9 @@
-import type { QcResult, QcVerdict } from '../types/qc'
+import ExcelJS from 'exceljs'
+import type { QcResult } from '../types/qc'
+import { buildOrsNascoExportValues, ORS_NASCO_EXPORT_HEADERS } from './orsNascoExport'
+
+export const QC_EXPORT_XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
 export type ExportVerdictFilter = 'all' | 'pass' | 'fail' | 'manual' | 'exceptions'
 
@@ -13,14 +18,6 @@ export type ExportVerdictCounts = {
 function escapeCsv(value: string): string {
   if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`
   return value
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
 }
 
 const MISSING_MARKERS = new Set(['—', '-', 'n/a', 'na', 'null', 'undefined'])
@@ -65,22 +62,10 @@ export function filterQcResultsForExport(
 }
 
 function rowToCsvLine(result: QcResult): string {
-  const identity = result.identity.map((f) => f.value).join(' | ')
-  const comparisons = result.comparisons
-    .map((c) => `${c.label}: ${c.sourceValue} → ${c.targetValue}`)
-    .join(' | ')
-  return [
-    escapeCsv(result.id),
-    escapeCsv(result.verdict),
-    escapeCsv(identity),
-    escapeCsv(comparisons),
-    String(result.inputTokens ?? 0),
-    String(result.outputTokens ?? 0),
-  ].join(',')
+  return buildOrsNascoExportValues(result).map((value) => escapeCsv(value)).join(',')
 }
 
-const CSV_HEADER =
-  'Result ID,Verdict,Identity,Comparisons,Input Tokens,Output Tokens'
+const CSV_HEADER = ORS_NASCO_EXPORT_HEADERS.map((header) => escapeCsv(header)).join(',')
 
 export function buildExportCsv(results: QcResult[]): string {
   if (results.length === 0) return `${CSV_HEADER}\n`
@@ -96,61 +81,36 @@ export function buildFullExportCsv(completed: QcResult[], total: number): string
   return buildPartialExportCsv(completed)
 }
 
-function verdictLabel(verdict: QcVerdict): string {
-  if (verdict === 'PASS') return 'MATCH'
-  if (verdict === 'FAIL') return 'NO MATCH'
-  return 'NEEDS REVIEW'
-}
-
-export function buildExportSpreadsheetMl(results: QcResult[]): string {
-  const headerCells = [
-    'Result ID',
-    'Verdict',
-    'Identity',
-    'Comparisons',
-    'Input Tokens',
-    'Output Tokens',
-  ]
-    .map((cell) => `<Cell><Data ss:Type="String">${escapeXml(cell)}</Data></Cell>`)
-    .join('')
-
-  const dataRows = results.map((result) => {
-    const identity = result.identity.map((f) => f.value).join(' | ')
-    const comparisons = result.comparisons
-      .map((c) => `${c.label}: ${c.sourceValue} → ${c.targetValue}`)
-      .join(' | ')
-    const cells = [
-      result.id,
-      verdictLabel(result.verdict),
-      identity,
-      comparisons,
-      String(result.inputTokens ?? 0),
-      String(result.outputTokens ?? 0),
-    ]
-      .map((cell) => `<Cell><Data ss:Type="String">${escapeXml(cell)}</Data></Cell>`)
-      .join('')
-    return `<Row>${cells}</Row>`
+export async function buildExportXlsxBuffer(results: QcResult[]): Promise<ArrayBuffer> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('QC Export', {
+    views: [{ state: 'frozen', ySplit: 1 }],
   })
 
-  const headerRow = `<Row>${headerCells}</Row>`
+  const headerRow = sheet.addRow([...ORS_NASCO_EXPORT_HEADERS])
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true }
+  })
 
-  return `<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="QC Export">
-  <Table>
-   ${headerRow}
-   ${dataRows.join('\n   ')}
-  </Table>
- </Worksheet>
-</Workbook>`
+  for (const result of results) {
+    sheet.addRow(buildOrsNascoExportValues(result))
+  }
+
+  return (await workbook.xlsx.writeBuffer()) as ArrayBuffer
 }
 
 export function downloadExportFile(filename: string, content: string, mime = 'text/csv;charset=utf-8') {
   const blob = new Blob([content], { type: mime })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+export function downloadExportBuffer(filename: string, buffer: ArrayBuffer, mime: string) {
+  const blob = new Blob([buffer], { type: mime })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url

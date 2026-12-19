@@ -36,7 +36,7 @@ import {
 const PAGE_SIZE_OPTIONS = [...DEFAULT_PAGE_SIZE_OPTIONS]
 const DEFAULT_PAGE_SIZE = 25
 
-const TABLE_COLUMN_COUNT = 13
+const TABLE_COLUMN_COUNT = 12
 
 const headCellSx = {
   fontSize: '10px',
@@ -205,7 +205,6 @@ export function LiveOutputPage() {
                     {col.header}
                   </TableCell>
                 ))}
-                <TableCell sx={headCellSx}>Reason</TableCell>
                 <TableCell sx={headCellSx} align="right">
                   View
                 </TableCell>
@@ -242,7 +241,44 @@ export function LiveOutputPage() {
                   }}
                 >
                   <TableCell sx={bodyCellSx}>
-                    <QcVerdictChip verdict={result.verdict} />
+                    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 0.35 }}>
+                      <QcVerdictChip verdict={result.verdict} />
+                      {result.verdict !== 'PASS' &&
+                        liveOutputReason(
+                          result,
+                          settings,
+                          brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+                        ) !== '—' && (
+                          <Typography
+                            component="button"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              openDetail(result)
+                            }}
+                            sx={{
+                              display: 'block',
+                              textAlign: 'left',
+                              border: 0,
+                              p: 0,
+                              m: 0,
+                              background: 'none',
+                              cursor: 'pointer',
+                              fontSize: '10px',
+                              lineHeight: 1.35,
+                              color: result.verdict === 'FAIL' ? 'error.main' : 'warning.main',
+                              textDecoration: 'underline',
+                              textUnderlineOffset: '2px',
+                              maxWidth: 220,
+                            }}
+                          >
+                            {liveOutputReason(
+                              result,
+                              settings,
+                              brandCompanyTable.length ? brandCompanyTable : aliasPairs,
+                            )}
+                          </Typography>
+                        )}
+                    </Box>
                   </TableCell>
                   <TableCell sx={{ ...bodyCellSx, fontSize: '11px', color: 'text.secondary' }}>
                     {liveOutputSource(result)}
@@ -266,20 +302,6 @@ export function LiveOutputPage() {
                       />
                     </TableCell>
                   ))}
-                  <TableCell
-                    sx={{
-                      ...bodyCellSx,
-                      fontSize: '11px',
-                      color: result.verdict === 'FAIL' ? 'error.main' : 'text.secondary',
-                      maxWidth: 200,
-                    }}
-                  >
-                    {liveOutputReason(
-                      result,
-                      settings,
-                      brandCompanyTable.length ? brandCompanyTable : aliasPairs,
-                    )}
-                  </TableCell>
                   <TableCell align="right" sx={bodyCellSx} onClick={(e) => e.stopPropagation()}>
                     <Button
                       variant="text"

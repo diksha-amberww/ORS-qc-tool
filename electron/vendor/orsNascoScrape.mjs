@@ -215,12 +215,27 @@ export function parseOrsNascoProductHtml(html, requestedSku, price) {
  */
 export async function orsNascoScrapeListing(ctx) {
   const row = ctx?.row ?? {}
+  const emit = ctx?.emit
+  const batchLabel = ctx?.batchLabel
   const sku = clean(row.part_sku) || clean(row.sku)
   if (!sku) {
+    emit?.({
+      category: 'ERROR',
+      message: 'ORS NASCO scrape failed',
+      detail: 'SKU is missing',
+      batchLabel,
+    })
     return { ok: false, kind: 'parse', error: 'SKU is missing.' }
   }
 
   const pageUrl = orsNascoProductUrl(sku)
+  emit?.({
+    category: 'SCRAPING',
+    message: `ORS NASCO scrape started — ${sku}`,
+    detail: ctx?.headless === false ? 'visible browser' : 'headless',
+    batchLabel,
+  })
+
   let response
   try {
     response = await fetch(pageUrl, {
@@ -235,16 +250,46 @@ export async function orsNascoScrapeListing(ctx) {
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Product page request failed.'
-    return { ok: false, kind: 'network', error: `Could not fetch ${pageUrl}. ${message}` }
+    const error = `Could not fetch ${pageUrl}. ${message}`
+    emit?.({
+      category: 'ERROR',
+      message: `ORS NASCO scrape failed — ${sku}`,
+      detail: error,
+      batchLabel,
+    })
+    return { ok: false, kind: 'network', error }
   }
 
   if (!response.ok) {
-    return classifyOrsNascoProductHttpError(response.status, pageUrl)
+    const failure = classifyOrsNascoProductHttpError(response.status, pageUrl)
+    emit?.({
+      category: 'ERROR',
+      message: `ORS NASCO scrape failed — ${sku}`,
+      detail: failure.error,
+      batchLabel,
+    })
+    return failure
   }
 
   const html = await response.text()
   const price = await fetchOrsNascoPrice(sku)
-  return parseOrsNascoProductHtml(html, sku, price)
+  const parsed = parseOrsNascoProductHtml(html, sku, price)
+  if (!parsed.ok) {
+    emit?.({
+      category: 'ERROR',
+      message: `ORS NASCO scrape failed — ${sku}`,
+      detail: parsed.error,
+      batchLabel,
+    })
+    return parsed
+  }
+  emit?.({
+    category: 'SCRAPING',
+    message: `ORS NASCO scrape completed — ${sku}`,
+    detail: pageUrl,
+    batchLabel,
+  })
+  return parsed
 }
 
 async function fetchOrsNascoPrice(sku) {

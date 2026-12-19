@@ -13,13 +13,14 @@ export function sandboxQcResultToQcResult(result: SandboxQcResult): QcResult {
     id,
     identity: result.identity,
     verdict: result.verdict,
-    comparisons: result.comparisons.map(({ key, label, sourceValue, targetValue, outcome, reason }) => ({
+    comparisons: result.comparisons.map(({ key, label, sourceValue, targetValue, outcome, reason, score }) => ({
       key,
       label,
       sourceValue,
       targetValue,
       outcome,
       reason,
+      score,
     })),
     sourceColumnLabel: 'Vendor',
     targetColumnLabel: 'Amazon',
@@ -29,5 +30,6 @@ export function sandboxQcResultToQcResult(result: SandboxQcResult): QcResult {
     targetRawExtract: result.asinExtract,
     inputTokens: result.inputTokens,
     outputTokens: result.outputTokens,
+    usageCalls: result.usageCalls,
   }
 }

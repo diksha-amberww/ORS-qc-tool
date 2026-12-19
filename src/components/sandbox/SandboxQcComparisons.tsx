@@ -138,6 +138,11 @@ export function SandboxQcComparisons({ comparisons, isDark }: SandboxQcCompariso
                       color={outcomeColor(field.outcome)}
                       sx={{ height: 22, fontSize: '10px', fontWeight: 700, borderRadius: 0.5 }}
                     />
+                    {typeof field.score === 'number' ? (
+                      <Typography sx={{ fontSize: '10px', fontWeight: 700, fontFamily: 'monospace' }}>
+                        Score: {field.score}
+                      </Typography>
+                    ) : null}
                     {field.reason ? (
                       <Typography sx={{ fontSize: '10px', color: 'text.secondary', lineHeight: 1.35 }}>
                         {field.reason}

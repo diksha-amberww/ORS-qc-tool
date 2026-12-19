@@ -10,6 +10,7 @@ import {
   newSessionId,
 } from './qcBatchStore.mjs'
 import { QC_VALIDATE_PREVIEW_ROWS, runUploadValidation } from './qcUploadValidation.mjs'
+import { createQcLogEmitter } from './qc/qcLogEmitter.mjs'
 import { processQcRow } from './qc/processQcRow.mjs'
 
 export function registerQcIpc() {
@@ -96,7 +97,11 @@ export function registerQcIpc() {
     return { ok: true, sessionId, state: session.state }
   })
 
-  ipcMain.handle('qc:processRow', async (_event, payload) => processQcRow(payload))
+  ipcMain.handle('qc:processRow', async (event, payload) => {
+    const batchLabel = typeof payload?.batchLabel === 'string' ? payload.batchLabel : undefined
+    const emit = createQcLogEmitter(event.sender, { batchLabel })
+    return processQcRow(payload, { emit })
+  })
 
   ipcMain.handle('qc:getSession', async (_event, payload) => {
     const sessionId = payload?.sessionId

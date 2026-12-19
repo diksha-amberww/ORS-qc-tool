@@ -1,6 +1,7 @@
 import type { AppendLogInput } from '../../types/log'
 import type { AppSettings } from '../../types/settings'
 import { ScrapeOperationError } from '../../errorEngine/types'
+import { redactSecrets } from '../../utils/redactSecrets'
 import { performVendorLogin } from './vendorSessionApi'
 
 type AppendLog = (input: AppendLogInput) => void
@@ -25,6 +26,12 @@ export async function ensureVendorLoginBeforeScrape(
 
   const shouldLogin = !settings.reuseVendorSession || !refs.sessionReady.current
   if (!shouldLogin) {
+    appendLog({
+      category: 'INFO',
+      message: 'Reusing vendor session',
+      detail: 'ORS NASCO login skipped for this row',
+      batchLabel,
+    })
     return
   }
 
@@ -43,6 +50,12 @@ export async function ensureVendorLoginBeforeScrape(
   })
 
   if (!login.ok) {
+    appendLog({
+      category: 'ERROR',
+      message: 'Session authentication failed',
+      detail: redactSecrets(login.error),
+      batchLabel,
+    })
     throw new ScrapeOperationError({
       kind: 'authentication',
       message: login.error,
@@ -54,9 +67,19 @@ export async function ensureVendorLoginBeforeScrape(
     refs.sessionReady.current = true
   }
 
+  if (login.skipped) {
+    appendLog({
+      category: 'INFO',
+      message: 'Vendor login not required',
+      batchLabel,
+    })
+    return
+  }
+
   appendLog({
     category: 'LOGIN SUCCESSFUL',
     message: 'Session authenticated',
+    detail: settings.headlessScraping ? 'headless' : 'visible ORS NASCO browser',
     batchLabel,
   })
 }

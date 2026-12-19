@@ -71,6 +71,22 @@ function formatVs(source, target, sourceLabel, targetLabel) {
   return `${sourceLabel}: ${s} · ${targetLabel}: ${t}`
 }
 
+function fieldOutcomeLabel(outcome) {
+  if (outcome === 'MATCH') return 'MATCH'
+  if (outcome === 'REVIEW') return 'NEEDS REVIEW'
+  if (outcome === 'MISMATCH') return 'NO MATCH'
+  return ''
+}
+
+function withScoreAndReason(base, field) {
+  const parts = [base]
+  if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+  const outcome = fieldOutcomeLabel(field.outcome)
+  if (outcome) parts.push(outcome)
+  if (field.reason) parts.push(field.reason)
+  return parts.join(' · ')
+}
+
 function extractUrl(raw, ...paths) {
   if (!raw || typeof raw !== 'object') return ''
   for (const path of paths) {
@@ -140,6 +156,13 @@ export function discoverOptionalExportColumns(results) {
       label: `${label} (${target})`,
       group: 'comparison',
     })
+    if (key === 'title' || key === 'image') {
+      optional.push({
+        key: `comparison:${key}:score`,
+        label: `${label} Score`,
+        group: 'comparison',
+      })
+    }
   }
 
   optional.push(
@@ -186,7 +209,9 @@ export function getExportCellValue(result, columnKey) {
   }
   if (columnKey === 'comparison:title:vs') {
     const field = comparisonField(result, 'title')
-    return field ? formatVs(field.sourceValue, field.targetValue, source, target) : '—'
+    return field
+      ? withScoreAndReason(formatVs(field.sourceValue, field.targetValue, source, target), field)
+      : '—'
   }
   if (columnKey === 'comparison:price:vs') {
     const field = comparisonField(result, 'price')
@@ -209,9 +234,14 @@ export function getExportCellValue(result, columnKey) {
     if (!field) return '—'
     const s = field.sourceValue?.trim()
     const t = field.targetValue?.trim()
-    if (!s || !t || s === '—' || t === '—') return 'No image data'
-    if (s === t) return 'Match'
-    return 'Mismatch'
+    const parts = [
+      !s || !t || s === '—' || t === '—'
+        ? 'No image data'
+        : fieldOutcomeLabel(field.outcome) || '—',
+    ]
+    if (typeof field.score === 'number') parts.push(`Score: ${field.score}`)
+    if (field.reason) parts.push(field.reason)
+    return parts.join(' · ')
   }
   if (columnKey === 'comparison:description:vs') {
     const field =
@@ -273,6 +303,7 @@ export function getExportCellValue(result, columnKey) {
     if (!field) return '—'
     if (side === 'source') return field.sourceValue
     if (side === 'target') return field.targetValue
+    if (side === 'score') return typeof field.score === 'number' ? String(field.score) : '—'
   }
 
   return '—'

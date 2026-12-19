@@ -24,6 +24,7 @@ import { BrandAliasPage } from './pages/BrandAliasPage'
 import { Bitrix24IntegrationPage } from './pages/Bitrix24IntegrationPage'
 import { Bitrix24SettingsProvider } from './context/Bitrix24SettingsContext'
 import { Bitrix24NotificationBridge } from './context/Bitrix24NotificationBridge'
+import { QcLogBridge } from './components/logging/QcLogBridge'
 
 const NAV_KEYS: NavItemKey[] = [
   'upload',
@@ -166,6 +167,7 @@ function App() {
                   <AiUsageProvider>
                     <ErrorEngineProvider>
                       <BatchDemoProvider>
+                        <QcLogBridge />
                         <Bitrix24NotificationBridge>
                           <AppShell />
                         </Bitrix24NotificationBridge>

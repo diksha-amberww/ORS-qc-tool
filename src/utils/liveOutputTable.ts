@@ -81,8 +81,7 @@ export function liveOutputReason(
 ): string {
   const errorField = result.comparisons.find((c) => c.key === 'error')
   if (errorField?.targetValue?.trim()) {
-    const msg = errorField.targetValue.trim()
-    return msg.startsWith('FAIL:') ? msg : `FAIL: ${msg}`
+    return errorField.targetValue.trim()
   }
 
   if (result.verdict === 'PASS') return '—'

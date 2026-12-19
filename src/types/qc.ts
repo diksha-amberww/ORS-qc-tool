@@ -20,6 +20,8 @@ export type QcComparisonField = {
   outcome?: 'MATCH' | 'MISMATCH' | 'REVIEW'
   /** Human-readable why this field matched / failed / needs review. */
   reason?: string
+  /** Title/image Claude similarity score (1–100). */
+  score?: number
 }
 
 /**
@@ -43,8 +45,12 @@ export type QcResult = {
    */
   sourceRawExtract?: unknown
   targetRawExtract?: unknown
+  /** Original upload-sheet row (used for export fields such as UPC Vendor). */
+  inputRow?: Record<string, string>
   inputTokens?: number
   outputTokens?: number
+  /** Per Claude call (title / image) for tiered AI cost. */
+  usageCalls?: { inputTokens: number; outputTokens: number }[]
 }
 
 export type { QcLogEntry, LogCategory, LogCategoryInput, AppendLogInput } from './log'

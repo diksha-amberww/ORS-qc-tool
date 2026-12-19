@@ -31,6 +31,7 @@ import {
   loadLiveOutputHistory,
   saveLiveOutputHistory,
 } from '../services/qcLiveOutputApi'
+import { logQcRowVerdict } from '../services/qc/qcPipelineLogging'
 
 export type StartQcPayload = {
   sessionId: string
@@ -430,7 +431,7 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
         const inTok = result.inputTokens ?? 0
         const outTok = result.outputTokens ?? 0
         if (inTok > 0 || outTok > 0) {
-          recordUsage(inTok, outTok)
+          recordUsage(inTok, outTok, result.usageCalls)
         }
         const unique = withUniqueLiveOutputId(result, runSeqRef.current * 1000 + nextCount)
         const brandField = unique.comparisons.find((c) => c.key === 'brand')
@@ -438,27 +439,6 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
           autoAcceptExactBrandMatchFromQc(brandField.sourceValue, brandField.targetValue)
         }
         setCompleted((prev) => [...prev, unique])
-
-        appendLog({
-          category: 'SCRAPING',
-          message: `Vendor listing scraped for ${sku}`,
-          detail: settings.headlessScraping
-            ? unique.id
-            : `${unique.id} · visible browser`,
-          batchLabel: label,
-        })
-        appendLog({
-          category: 'SCRAPING',
-          message: `Amazon SP-API listing loaded`,
-          detail: unique.identity.find((f) => f.key === 'listing_id')?.value ?? unique.id,
-          batchLabel: label,
-        })
-        appendLog({
-          category: 'AI',
-          message: `Model comparison finished for ${sku}`,
-          detail: `${unique.inputTokens ?? 0} in / ${unique.outputTokens ?? 0} out`,
-          batchLabel: label,
-        })
 
         const verdictLabel = formatVerdictLabel(unique.verdict)
         if (unique.verdict === 'FAIL') {
@@ -471,27 +451,11 @@ export function BatchDemoProvider({ children }: { children: ReactNode }) {
             startedAt: startedAt,
             error_message: `QC FAIL — ${sku} (${verdictLabel})`,
           })
-          appendLog({
-            category: 'ERROR',
-            message: `QC FAIL — ${sku}`,
-            detail: `${nextCount}/${total} · ${verdictLabel}`,
-            batchLabel: label,
-          })
-        } else if (unique.verdict === 'MANUAL_REVIEW') {
-          appendLog({
-            category: 'WARNING',
-            message: `Manual review required — ${sku}`,
-            detail: `${nextCount}/${total} · ${verdictLabel}`,
-            batchLabel: label,
-          })
-        } else {
-          appendLog({
-            category: 'QC',
-            message: `PASS — ${sku}`,
-            detail: `${nextCount}/${total}`,
-            batchLabel: label,
-          })
         }
+        logQcRowVerdict(appendLog, unique, {
+          batchLabel: label,
+          rowProgress: `${nextCount}/${total}`,
+        })
       } catch (error) {
         sessionReadyRef.current = false
         if (!settings.errorEngineEnabled) {

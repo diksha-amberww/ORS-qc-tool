@@ -1,5 +1,6 @@
 import { compareBrandNames } from './brandCompare.mjs'
 import { compareModelNumbers } from './modelCompare.mjs'
+import { outcomeFromSimilarityScore } from './similarityOutcome.mjs'
 
 const DEFAULT_PRICE_VARIANCE_PERCENT = 15
 
@@ -71,16 +72,12 @@ function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, bran
   switch (key) {
     case 'title': {
       const sim = titleSimilarityPercent(sourceValue, targetValue)
-      if (sim >= thresholds.titleSimilarityPercent) return 'MATCH'
-      if (sim >= Math.round(thresholds.titleSimilarityPercent * 0.65)) return 'REVIEW'
-      return 'MISMATCH'
+      return outcomeFromSimilarityScore(sim, thresholds.titleSimilarityPercent)
     }
     case 'image': {
       if (isBlank(sourceValue) || isBlank(targetValue)) return 'MISMATCH'
       const sim = imageSimilarityPercent(sourceValue, targetValue)
-      if (sim >= thresholds.imageSimilarityPercent) return 'MATCH'
-      if (sim >= Math.round(thresholds.imageSimilarityPercent * 0.65)) return 'REVIEW'
-      return 'MISMATCH'
+      return outcomeFromSimilarityScore(sim, thresholds.imageSimilarityPercent)
     }
     case 'model':
       return compareModelNumbers(
@@ -105,8 +102,8 @@ function comparisonOutcomeForKey(key, sourceValue, targetValue, thresholds, bran
 }
 
 function deriveVerdict(comparisons) {
-  if (comparisons.some((c) => c.outcome === 'REVIEW')) return 'MANUAL_REVIEW'
   if (comparisons.some((c) => c.outcome === 'MISMATCH')) return 'FAIL'
+  if (comparisons.some((c) => c.outcome === 'REVIEW')) return 'MANUAL_REVIEW'
   return 'PASS'
 }
 
@@ -147,61 +144,216 @@ function pickRow(row, ...keys) {
   return ''
 }
 
+function claudeFieldFromResult(claudeResult, threshold, fallbackReason) {
+  const inputTokens = Number(claudeResult?.inputTokens) || 0
+  const outputTokens = Number(claudeResult?.outputTokens) || 0
+  if (claudeResult && typeof claudeResult.score === 'number' && !claudeResult.error) {
+    return {
+      outcome: outcomeFromSimilarityScore(claudeResult.score, threshold),
+      score: claudeResult.score,
+      reason: claudeResult.reason || 'Claude comparison',
+      inputTokens,
+      outputTokens,
+    }
+  }
+  return {
+    outcome: 'REVIEW',
+    reason: claudeResult?.error || fallbackReason,
+    inputTokens,
+    outputTokens,
+  }
+}
+
+async function defaultCompareTitles(vendorTitle, amazonTitle) {
+  const { compareTitlesWithClaude } = await import('./claudeHaikuClient.mjs')
+  return compareTitlesWithClaude(vendorTitle, amazonTitle)
+}
+
+async function defaultCompareImages(vendorImageUrl, amazonImageUrl) {
+  const { compareImagesWithClaude } = await import('./claudeHaikuClient.mjs')
+  return compareImagesWithClaude(vendorImageUrl, amazonImageUrl)
+}
+
 /**
  * @param {import('../vendor/vendorScrapeTypes.mjs').VendorListingExtract} vendorExtract
  * @param {object} amazonExtract
  * @param {Record<string, string>} row
  * @param {object} thresholds
  * @param {Array<{ brand: string, company: string, parentCompany: string }>} brandCompanyTable
+ * @param {{ compareTitles?: Function, compareImages?: Function }} [claudeCompare]
+ * @param {{ emit?: (input: import('./qcLogEmitter.mjs').QcPipelineLogInput) => void, batchLabel?: string }} [pipelineLog]
  */
-export function compareListings(vendorExtract, amazonExtract, row, thresholds, brandCompanyTable = []) {
-  const fields = [
-    ['title', 'Title', vendorExtract.title, amazonExtract.title],
-    ['brand', 'Brand Name', vendorExtract.brand, amazonExtract.brand],
-    ['model', 'Model Number', vendorExtract.modelNumber, amazonExtract.modelNumber],
-    ['pack', 'Pack Size', vendorExtract.packSize, amazonExtract.packSize],
-    ['upc', 'UPC', vendorExtract.upc, amazonExtract.upc],
-    ['image', 'Image', vendorExtract.imageUrl, amazonExtract.imageUrl],
-  ]
-
+export async function compareListings(
+  vendorExtract,
+  amazonExtract,
+  row,
+  thresholds,
+  brandCompanyTable = [],
+  claudeCompare = {},
+  pipelineLog = {},
+) {
   const extras = {
     vendorTitle: vendorExtract.title,
     amazonBrand: amazonExtract.brand,
   }
 
-  const comparisons = fields.map(([key, label, sourceValue, targetValue]) => {
-    const brandResult =
-      key === 'brand' ? compareBrandNames(sourceValue, targetValue, brandCompanyTable) : null
-    const modelResult =
-      key === 'model'
-        ? compareModelNumbers(sourceValue, targetValue, extras.vendorTitle, extras.amazonBrand)
-        : null
-    const missingImage = key === 'image' && (isBlank(sourceValue) || isBlank(targetValue))
-    return {
-      key,
-      label,
-      sourceValue: String(sourceValue ?? ''),
-      targetValue: String(targetValue ?? ''),
-      outcome:
-        key === 'pack' && isBlank(sourceValue)
-          ? 'REVIEW'
-          : brandResult
-            ? brandResult.outcome
-            : modelResult
-              ? modelResult.outcome
-              : requiredFieldOutcome(
-                  key,
-                  sourceValue,
-                  targetValue,
-                  thresholds,
-                  brandCompanyTable,
-                  extras,
-                ),
-      reason: brandResult?.reason ?? modelResult?.reason ?? (missingImage ? 'missing image' : undefined),
-    }
-  })
+  const compareTitles = claudeCompare.compareTitles ?? defaultCompareTitles
+  const compareImages = claudeCompare.compareImages ?? defaultCompareImages
+
+  const brandResult = compareBrandNames(vendorExtract.brand, amazonExtract.brand, brandCompanyTable)
+  const modelResult = compareModelNumbers(
+    vendorExtract.modelNumber,
+    amazonExtract.modelNumber,
+    extras.vendorTitle,
+    extras.amazonBrand,
+  )
+
+  const packSource = String(vendorExtract.packSize ?? '')
+  const packTarget = String(amazonExtract.packSize ?? '')
+  const packOutcome = isBlank(packSource)
+    ? 'REVIEW'
+    : requiredFieldOutcome('pack', packSource, packTarget, thresholds, brandCompanyTable, extras)
+
+  const upcSource = String(vendorExtract.upc ?? '')
+  const upcTarget = String(amazonExtract.upc ?? '')
+  const upcOutcome = requiredFieldOutcome(
+    'upc',
+    upcSource,
+    upcTarget,
+    thresholds,
+    brandCompanyTable,
+    extras,
+  )
+
+  const titleSource = String(vendorExtract.title ?? '')
+  const titleTarget = String(amazonExtract.title ?? '')
+  const imageSource = String(vendorExtract.imageUrl ?? '')
+  const imageTarget = String(amazonExtract.imageUrl ?? '')
+  const missingImage = isBlank(imageSource) || isBlank(imageTarget)
 
   const sku = vendorExtract.sku || pickRow(row, 'part_sku', 'sku') || 'SKU-UNKNOWN'
+  const emit = pipelineLog.emit
+  const batchLabel = pipelineLog.batchLabel
+
+  function logClaudeResult(kind, result) {
+    const inTok = Number(result?.inputTokens) || 0
+    const outTok = Number(result?.outputTokens) || 0
+    const tokenDetail = `${inTok} in / ${outTok} out`
+    if (result?.error) {
+      emit?.({
+        category: 'WARNING',
+        message: `Claude ${kind} comparison failed for ${sku}`,
+        detail: `${result.error} · ${tokenDetail}`,
+        batchLabel,
+      })
+      return
+    }
+    const parts = [
+      result?.score != null ? `score ${result.score}` : null,
+      result?.reason,
+      tokenDetail,
+    ].filter(Boolean)
+    emit?.({
+      category: 'AI',
+      message: `Claude ${kind} comparison finished for ${sku}`,
+      detail: parts.join(' · '),
+      batchLabel,
+    })
+  }
+
+  async function runTitleClaude() {
+    emit?.({
+      category: 'AI',
+      message: `Claude title comparison started for ${sku}`,
+      batchLabel,
+    })
+    const result = await compareTitles(titleSource, titleTarget)
+    logClaudeResult('title', result)
+    return result
+  }
+
+  async function runImageClaude() {
+    if (missingImage) {
+      emit?.({
+        category: 'WARNING',
+        message: `Claude image comparison skipped for ${sku}`,
+        detail: 'missing vendor or Amazon image URL',
+        batchLabel,
+      })
+      return null
+    }
+    emit?.({
+      category: 'AI',
+      message: `Claude image comparison started for ${sku}`,
+      batchLabel,
+    })
+    const result = await compareImages(imageSource, imageTarget)
+    logClaudeResult('image', result)
+    return result
+  }
+
+  const [titleClaude, imageClaude] = await Promise.all([runTitleClaude(), runImageClaude()])
+
+  const titleField = claudeFieldFromResult(
+    titleClaude,
+    thresholds.titleSimilarityPercent,
+    'Claude API unavailable',
+  )
+  const imageField = missingImage
+    ? { outcome: 'MISMATCH', reason: 'missing image', inputTokens: 0, outputTokens: 0 }
+    : claudeFieldFromResult(imageClaude, thresholds.imageSimilarityPercent, 'Claude API unavailable')
+
+  const comparisons = [
+    {
+      key: 'title',
+      label: 'Title',
+      sourceValue: titleSource,
+      targetValue: titleTarget,
+      outcome: titleField.outcome,
+      reason: titleField.reason,
+      ...(titleField.score != null ? { score: titleField.score } : {}),
+    },
+    {
+      key: 'brand',
+      label: 'Brand Name',
+      sourceValue: String(vendorExtract.brand ?? ''),
+      targetValue: String(amazonExtract.brand ?? ''),
+      outcome: brandResult.outcome,
+      reason: brandResult.reason,
+    },
+    {
+      key: 'model',
+      label: 'Model Number',
+      sourceValue: String(vendorExtract.modelNumber ?? ''),
+      targetValue: String(amazonExtract.modelNumber ?? ''),
+      outcome: modelResult.outcome,
+      reason: modelResult.reason,
+    },
+    {
+      key: 'pack',
+      label: 'Pack Size',
+      sourceValue: packSource,
+      targetValue: packTarget,
+      outcome: packOutcome,
+    },
+    {
+      key: 'upc',
+      label: 'UPC',
+      sourceValue: upcSource,
+      targetValue: upcTarget,
+      outcome: upcOutcome,
+    },
+    {
+      key: 'image',
+      label: 'Image',
+      sourceValue: imageSource,
+      targetValue: imageTarget,
+      outcome: imageField.outcome,
+      reason: imageField.reason,
+      ...(imageField.score != null ? { score: imageField.score } : {}),
+    },
+  ]
+
   const asin = amazonExtract.asin || pickRow(row, 'asin')
   const brand = vendorExtract.brand || pickRow(row, 'brand')
 
@@ -211,16 +363,17 @@ export function compareListings(vendorExtract, amazonExtract, row, thresholds, b
     { key: 'brand', label: 'Brand', value: brand },
   ]
 
-  const inputTokens = 380 + (sku.length % 7) * 18
-  const outputTokens = 10 + (asin.length % 5) * 2
-
   return {
     identity,
     verdict: deriveVerdict(comparisons),
     comparisons,
     asinExtract: amazonExtract,
     vendorExtract,
-    inputTokens,
-    outputTokens,
+    inputTokens: titleField.inputTokens + imageField.inputTokens,
+    outputTokens: titleField.outputTokens + imageField.outputTokens,
+    usageCalls: [
+      { inputTokens: titleField.inputTokens, outputTokens: titleField.outputTokens },
+      { inputTokens: imageField.inputTokens, outputTokens: imageField.outputTokens },
+    ],
   }
 }

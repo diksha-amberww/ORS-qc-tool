@@ -1,3 +1,9 @@
+import ExcelJS from 'exceljs'
+import { buildOrsNascoExportValues, ORS_NASCO_EXPORT_HEADERS } from './export/orsNascoExport.mjs'
+
+export const QC_EXPORT_XLSX_MIME =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+
 const MISSING_MARKERS = new Set(['—', '-', 'n/a', 'na', 'null', 'undefined'])
 
 function isMissingValue(value) {
@@ -27,96 +33,44 @@ function escapeCsv(value) {
   return str
 }
 
-function escapeXml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-function verdictLabel(verdict) {
-  return String(verdict).replace(/_/g, ' ')
-}
-
 function rowToCsvLine(result) {
-  const identity = (result.identity ?? []).map((f) => f.value).join(' | ')
-  const comparisons = (result.comparisons ?? [])
-    .map((c) => `${c.label}: ${c.sourceValue} → ${c.targetValue}`)
-    .join(' | ')
-  return [
-    escapeCsv(result.id),
-    escapeCsv(result.verdict),
-    escapeCsv(identity),
-    escapeCsv(comparisons),
-    String(result.inputTokens ?? 0),
-    String(result.outputTokens ?? 0),
-  ].join(',')
+  return buildOrsNascoExportValues(result).map((value) => escapeCsv(value)).join(',')
 }
 
-const CSV_HEADER = 'Result ID,Verdict,Identity,Comparisons,Input Tokens,Output Tokens'
+const CSV_HEADER = ORS_NASCO_EXPORT_HEADERS.map((header) => escapeCsv(header)).join(',')
 
 export function buildExportCsv(results) {
   if (!results.length) return `${CSV_HEADER}\n`
   return [CSV_HEADER, ...results.map(rowToCsvLine)].join('\n')
 }
 
-export function buildExportSpreadsheetMl(results) {
-  const headerCells = [
-    'Result ID',
-    'Verdict',
-    'Identity',
-    'Comparisons',
-    'Input Tokens',
-    'Output Tokens',
-  ]
-    .map((cell) => `<Cell><Data ss:Type="String">${escapeXml(cell)}</Data></Cell>`)
-    .join('')
-
-  const dataRows = results.map((result) => {
-    const identity = (result.identity ?? []).map((f) => f.value).join(' | ')
-    const comparisons = (result.comparisons ?? [])
-      .map((c) => `${c.label}: ${c.sourceValue} → ${c.targetValue}`)
-      .join(' | ')
-    const cells = [
-      result.id,
-      verdictLabel(result.verdict),
-      identity,
-      comparisons,
-      String(result.inputTokens ?? 0),
-      String(result.outputTokens ?? 0),
-    ]
-      .map((cell) => `<Cell><Data ss:Type="String">${escapeXml(cell)}</Data></Cell>`)
-      .join('')
-    return `<Row>${cells}</Row>`
+export async function buildExportXlsxBuffer(results) {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('QC Export', {
+    views: [{ state: 'frozen', ySplit: 1 }],
   })
 
-  const headerRow = `<Row>${headerCells}</Row>`
+  const headerRow = sheet.addRow([...ORS_NASCO_EXPORT_HEADERS])
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true }
+  })
 
-  return `<?xml version="1.0"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Worksheet ss:Name="QC Export">
-  <Table>
-   ${headerRow}
-   ${dataRows.join('\n   ')}
-  </Table>
- </Worksheet>
-</Workbook>`
+  for (const result of results) {
+    sheet.addRow(buildOrsNascoExportValues(result))
+  }
+
+  return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
 export function buildExportFileName({ scope, format, filter, rowCount }) {
   const stamp = new Date().toISOString().slice(0, 10)
   const scopeLabel = scope === 'partial' ? 'Partial' : 'Full'
   const filterLabel = filter === 'all' ? 'all' : filter
-  const ext = format === 'csv' ? 'csv' : 'xls'
+  const ext = format === 'csv' ? 'csv' : 'xlsx'
   return `QC_${scopeLabel}_${stamp}_${filterLabel}_${rowCount}rows.${ext}`
 }
 
-export function runQcExportPipeline(request) {
+export async function runQcExportPipeline(request) {
   const scope = request?.scope
   const format = request?.format
   const filter = request?.filter ?? 'all'
@@ -156,16 +110,25 @@ export function runQcExportPipeline(request) {
     rowCount: filteredRows.length,
   })
 
-  const content =
-    format === 'csv' ? buildExportCsv(filteredRows) : buildExportSpreadsheetMl(filteredRows)
-  const mime =
-    format === 'csv' ? 'text/csv;charset=utf-8' : 'application/vnd.ms-excel'
+  if (format === 'csv') {
+    return {
+      ok: true,
+      fileName,
+      content: buildExportCsv(filteredRows),
+      mime: 'text/csv;charset=utf-8',
+      encoding: 'utf8',
+      rowCount: filteredRows.length,
+      format,
+      scope,
+    }
+  }
 
   return {
     ok: true,
     fileName,
-    content,
-    mime,
+    content: await buildExportXlsxBuffer(filteredRows),
+    mime: QC_EXPORT_XLSX_MIME,
+    encoding: 'binary',
     rowCount: filteredRows.length,
     format,
     scope,

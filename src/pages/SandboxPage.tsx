@@ -55,6 +55,7 @@ import {
   parseSandboxValuesOnly,
 } from '../utils/sandboxParse'
 import { cleanActionButtonSx, useCleanButtonFlash } from '../hooks/useCleanButtonFlash'
+import { logQcRowVerdict } from '../services/qc/qcPipelineLogging'
 
 const COLUMN_WIDTH_CH = 14
 
@@ -446,17 +447,12 @@ export function SandboxPage({ onQcComplete }: SandboxPageProps) {
       setShowResults(true)
       finishRunningUi()
       if (result.inputTokens > 0 || result.outputTokens > 0) {
-        recordUsage(result.inputTokens, result.outputTokens)
+        recordUsage(result.inputTokens, result.outputTokens, result.usageCalls)
       }
 
-      const sku = result.identity.find((f) => f.key === 'sku')?.value ?? result.identity[0]?.value
-      if (result.verdict === 'FAIL') {
-        appendLog({ category: 'ERROR', message: `Sandbox FAIL — ${sku}` })
-      } else if (result.verdict === 'MANUAL_REVIEW') {
-        appendLog({ category: 'WARNING', message: `Sandbox MANUAL REVIEW — ${sku}` })
-      } else {
-        appendLog({ category: 'QC', message: `Sandbox PASS — ${sku}` })
-      }
+      logQcRowVerdict(appendLog, sandboxQcResultToQcResult(result), {
+        batchLabel: 'Sandbox',
+      })
       showToast(`Sandbox ${result.verdict.replace(/_/g, ' ')}`, result.verdict === 'PASS' ? 'success' : 'warning')
 
       const brandField = result.comparisons.find((c) => c.key === 'brand')
